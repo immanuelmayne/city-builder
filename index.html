@@ -94,6 +94,8 @@
   #startExtra:empty { display: none; }
   #startExtra { display: grid; gap: 8px; margin-bottom: 8px; }
   #topExtra:empty { display: none; }
+  #topBtns, #topExtra { flex-wrap: wrap; } /* lots of buttons: wrap instead of running off the screen */
+  #menuBtn { font-size: 18px; padding: 4px 11px; }
   @media (max-width: 720px) {
     #top { gap: 4px 10px; padding: 6px 8px; font-size: 13px; }
     .stat b { font-size: 13px; }
@@ -108,6 +110,7 @@
 <canvas id="c"></canvas>
 
 <div id="top" class="panel">
+  <button id="menuBtn" title="Menu">☰</button>
   <div class="stat city"><b id="cityName">City</b><small id="cityTitle">Empty land</small></div>
   <div class="stat" title="Your money (and how much tax you collect each month)"><span>💰</span><b id="money"></b><small id="flow"></small></div>
   <div class="stat" title="Population"><span>👥</span><b id="pop"></b></div>
@@ -123,12 +126,11 @@
   <div class="grp" title="Tax rate. Higher taxes bring more money but fewer people want to move in.">
     Tax <button id="taxDn">−</button><b id="tax">9%</b><button id="taxUp">+</button>
   </div>
-  <div class="grp">
+  <div class="grp" id="topBtns">
     <select id="overlay" title="Map view"></select>
     <button id="dayBtn" title="Day/night cycle">🌗</button>
     <button id="sndBtn" title="Sound">🔊</button>
     <span id="topExtra" class="grp"></span>
-    <button id="menuBtn" title="Menu">☰</button>
   </div>
 </div>
 

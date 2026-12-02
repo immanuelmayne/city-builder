@@ -300,11 +300,6 @@ G.fires = () => {
       G.destroy(i, 'fire');
     }
   }
-  if (G.S.pop < 300) return;
-  for (let i = 0; i < N * N; i++) {
-    const t = map[i];
-    if (!t.fire && t.b !== 'part' && G.burnable(t) && Math.random() < G.filter('fireChance', cf[i] ? .000015 : .00008, t, i)) G.startFire(i);
-  }
 };
 G.startFire = (i, quiet) => {
   i = G.anchorOf(i); const t = G.map[i], cf = G.cov.fire;
@@ -333,10 +328,10 @@ G.destroy = (i, cause = 'fire') => {
 G.monthEnd = () => {
   const S = G.S;
   const income = Math.round(G.filter('income', (S.pop * 4 + (S.cj + S.ij) * 3) * G.tax / 100));
-  const exp = Math.round(G.filter('expenses', S.roads * .3 + S.upkeep));
-  G.lastIncome = income; G.lastExp = exp;
-  G.money += income - exp;
-  if (income || exp || G.moveIns) G.moneyPop(`🧾 Taxes +$${G.fmt(income)} · Upkeep −$${G.fmt(exp)}${G.moveIns ? ` · Move-ins +$${G.fmt(G.moveIns)}` : ''}`, income - exp + G.moveIns >= 0);
+  // No monthly bills: money only ever goes down when the player buys something.
+  G.lastIncome = income; G.lastExp = 0;
+  G.money += income;
+  if (income || G.moveIns) G.moneyPop(`🧾 Taxes +$${G.fmt(income)}${G.moveIns ? ` · Move-ins +$${G.fmt(G.moveIns)}` : ''}`, true);
   G.moveIns = 0;
   while (G.msIdx + 1 < G.MILESTONES.length && S.pop >= G.MILESTONES[G.msIdx + 1][0]) {
     G.msIdx++;
@@ -355,7 +350,6 @@ G.monthEnd = () => {
 let lastTipKey = '', lastTipDay = -999;
 G.advisor = () => {
   const S = G.S, c = S.counts, tips = [];
-  if (G.money < 0) tips.push(['debt', "💸 You're in debt! Raise taxes or bulldoze costly services."]);
   if (!S.roads) tips.push(['road', '🛣️ Start by drawing some roads.']);
   if (S.zones && !c.power) tips.push(['nopow', '⚡ Your zones need electricity! Build a Power Plant.']);
   else if (S.noPow) tips.push(['lowpow', `⚡ Power shortage! ${S.noPow} lots have no power. Build another Power Plant.`]);
@@ -365,7 +359,7 @@ G.advisor = () => {
   if (S.demR < -.3) tips.push(['jobs', '💼 People need jobs! Zone more Shops 🏪 and Factories 🏭.']);
   if (S.demR > .5 && S.pop > 50) tips.push(['homes', '🏠 Lots of people want to move here. Zone more Homes!']);
   if (S.pop > 600 && !c.police) tips.push(['police', '🚓 People feel unsafe. Build a Police Station.']);
-  if (S.pop > 300 && !c.fire) tips.push(['fire', '🚒 Fires are possible now. A Fire Station keeps them small.']);
+  if (S.pop > 300 && !c.fire) tips.push(['fire', '🚒 A Fire Station makes families feel safe.']);
   if (S.pop > 900 && !c.school) tips.push(['school', '🏫 Families want a School nearby.']);
   if (S.happy < 40 && S.pop > 100) tips.push(['sad', '😟 People are unhappy. Add parks, trees and services, and keep factories away from homes.']);
   G.emit('advisorTips', tips); // features push [key, text]
@@ -542,18 +536,18 @@ G.begin = () => {
 };
 
 // ---------- built-in buildings ----------
-G.registerBuilding('power', { name: 'Power Plant', icon: '⚡', cost: 1500, upkeep: 80, power: 0, water: 0, supplies: { power: 250 },
-  pollution: [8, 6], tool: { cat: 'util', tip: 'Makes 250 power for the whole city. Pollutes. $80/month.' } });
-G.registerBuilding('water', { name: 'Water Tower', icon: '💧', cost: 700, upkeep: 40, power: 4, water: 0, supplies: { water: 200 },
-  tool: { cat: 'util', tip: 'Makes 200 water. Buildings need it to grow past level 1. $40/month.' } });
-G.registerBuilding('park', { name: 'Park', icon: '🌳', cost: 120, upkeep: 5, power: 0, water: 0, green: [1, 3], burnable: false,
-  tool: { cat: 'service', tip: 'Makes nearby land nicer and cleans pollution. $5/month.' } });
-G.registerBuilding('police', { name: 'Police Station', icon: '🚓', cost: 600, upkeep: 60, cover: 'police', radius: 9,
-  tool: { cat: 'service', name: 'Police', tip: 'Makes nearby people feel safe. $60/month.' } });
-G.registerBuilding('fire', { name: 'Fire Station', icon: '🚒', cost: 600, upkeep: 60, cover: 'fire', radius: 9,
-  tool: { cat: 'service', tip: 'Puts out fires quickly nearby. $60/month.' } });
-G.registerBuilding('school', { name: 'School', icon: '🏫', cost: 900, upkeep: 80, cover: 'school', radius: 10,
-  tool: { cat: 'service', tip: 'Educated, happier neighbourhoods. $80/month.' } });
+G.registerBuilding('power', { name: 'Power Plant', icon: '⚡', cost: 1500, upkeep: 0, power: 0, water: 0, supplies: { power: 250 },
+  pollution: [8, 6], tool: { cat: 'util', tip: 'Makes 250 power for the whole city. Pollutes.' } });
+G.registerBuilding('water', { name: 'Water Tower', icon: '💧', cost: 700, upkeep: 0, power: 4, water: 0, supplies: { water: 200 },
+  tool: { cat: 'util', tip: 'Makes 200 water. Buildings need it to grow past level 1.' } });
+G.registerBuilding('park', { name: 'Park', icon: '🌳', cost: 120, upkeep: 0, power: 0, water: 0, green: [1, 3], burnable: false,
+  tool: { cat: 'service', tip: 'Makes nearby land nicer and cleans pollution.' } });
+G.registerBuilding('police', { name: 'Police Station', icon: '🚓', cost: 600, upkeep: 0, cover: 'police', radius: 9,
+  tool: { cat: 'service', name: 'Police', tip: 'Makes nearby people feel safe.' } });
+G.registerBuilding('fire', { name: 'Fire Station', icon: '🚒', cost: 600, upkeep: 0, cover: 'fire', radius: 9,
+  tool: { cat: 'service', tip: 'Keeps neighbourhoods safe and happy.' } });
+G.registerBuilding('school', { name: 'School', icon: '🏫', cost: 900, upkeep: 0, cover: 'school', radius: 10,
+  tool: { cat: 'service', tip: 'Educated, happier neighbourhoods.' } });
 
 // core tools (main bar), in toolbar order
 G.registerTool({ id: 'inspect', icon: '🔍', name: 'Inspect', tip: 'Click any tile to see what is going on there.' });

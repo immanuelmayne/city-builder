@@ -66,7 +66,7 @@ function setBar(el, d) {
 }
 G.flowEstimate = () => {
   const S = G.S;
-  return Math.round(G.filter('income', (S.pop * 4 + (S.cj + S.ij) * 3) * G.tax / 100)) - Math.round(G.filter('expenses', S.roads * .3 + S.upkeep));
+  return Math.round(G.filter('income', (S.pop * 4 + (S.cj + S.ij) * 3) * G.tax / 100)); // there are no monthly bills
 };
 G.updateUI = () => {
   const S = G.S;
@@ -101,7 +101,6 @@ G.renderInfo = () => {
   } else if (def) {
     if (def.supplies && def.supplies.power) rows.push(['Makes', def.supplies.power + ' power']); else if (def.power) rows.push(['Power', yes(t.pow)]);
     if (def.supplies && def.supplies.water) rows.push(['Makes', def.supplies.water + ' water']);
-    if (def.upkeep) rows.push(['Upkeep', '$' + G.fmt(G.filter('upkeep', def.upkeep, t.b, i)) + '/mo']);
   }
   if (!t.water) rows.push(['Land value', Math.round(G.des[i] * 100) + '%'], ['Pollution', Math.max(0, G.pol[i]).toFixed(1)]);
   if (t.h) rows.push(['Height', t.h]);

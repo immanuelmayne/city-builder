@@ -11,6 +11,9 @@ The game is plain browser JavaScript, no build step, no modules (it must also ru
 - Keep feature state in `G.ext.<yourFeature>`: set it up in `G.on('newCity', ...)` and, for old saves, in
   `G.on('load', ...)` when it is missing. It is saved and loaded with the city automatically (must be JSON-safe).
 - Kid-friendly, upbeat wording, emoji icons, no copyrighted names. UI text in plain English.
+- **Money only goes down when the player chooses to spend it.** No upkeep, no monthly bills, no automatic
+  repayments, no fines. Buildings have a one-time cost (`upkeep: 0`). Income (taxes, tourism, sales) is fine.
+- **Nothing scary or drastic**: no natural disasters, no random fires, no storms/lightning, no crashes, no screen shakes.
 - Mobile matters: windows must fit a 375px wide phone; tap targets at least 36px.
 - Performance: the map can be up to 96×96 tiles. Don't do O(N²) work per tile per frame. Per-day work is fine.
 - `node tests/smoke.mjs` must pass. Add your own test file `tests/<feature>.mjs` using `tests/harness.mjs`.

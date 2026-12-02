@@ -480,14 +480,20 @@ const zoom = k => { cam.dist = G.clamp(cam.dist * k, 2.5, G.N * 1.7); };
 
 // ---------- walking ----------
 const OPEN = { road: 1, park: 1, rail: 1, rubble: 1, busstop: 1 };
-function canStand(x, z) { // streets, parks, grass and empty zones yes; buildings and water no
+function canStand(x, z) { // streets, parks, grass, empty zones and water (you swim) yes; buildings no
   const N = G.N, gx = Math.floor(x), gz = Math.floor(z);
   if (gx < 0 || gz < 0 || gx >= N || gz >= N) return false;
   const i = gz * N + gx, t = G.map[i], a = G.map[G.anchorOf(i)];
-  if (t.water && t.b !== 'road') return false;
+  if (t.water) return true; // water, or a bridge over it
   return !a.b || !!OPEN[a.b] || (G.isZone(a.b) && !a.lvl);
 }
-function standY(x, z) { const N = G.N, i = Math.floor(z) * N + Math.floor(x), t = G.map[i]; return (t.water ? groundY(i) + .14 : groundY(i)) + (t.b === 'road' ? .006 : 0); }
+const swimming = (x, z) => { const t = G.map[Math.floor(z) * G.N + Math.floor(x)]; return !!(t && t.water && t.b !== 'road'); };
+function standY(x, z) { // where your feet are (in water: below the surface, so only your head pokes out)
+  const N = G.N, i = Math.floor(z) * N + Math.floor(x), t = G.map[i];
+  if (t.water && t.b === 'road') return groundY(i) + .146; // on a bridge
+  if (t.water) return groundY(i) - EYE + .035;
+  return groundY(i) + (t.b === 'road' ? .006 : 0);
+}
 function walkStep(dt) {
   const k = G.keys;
   let fwd = -walk.jy, side = walk.jx;
@@ -496,11 +502,18 @@ function walkStep(dt) {
   if (k.has('q') || k.has('arrowleft')) walk.yaw += dt * 1.8; if (k.has('e') || k.has('arrowright')) walk.yaw -= dt * 1.8;
   if (k.has('r')) walk.pitch = G.clamp(walk.pitch + dt, -1.2, 1.2); if (k.has('f')) walk.pitch = G.clamp(walk.pitch - dt, -1.2, 1.2);
   const l = Math.hypot(fwd, side); if (l > 1) { fwd /= l; side /= l; }
-  const sp = (k.has('shift') ? 3.2 : 1.4) * dt, sx = Math.sin(walk.yaw), cz = Math.cos(walk.yaw);
+  const swim = swimming(walk.x, walk.z);
+  const sp = (k.has('shift') ? 3.2 : 1.4) * (swim ? .55 : 1) * dt, sx = Math.sin(walk.yaw), cz = Math.cos(walk.yaw);
   const dx = (-sx * fwd + cz * side) * sp, dz = (-cz * fwd - sx * side) * sp;
   if (dx && canStand(walk.x + dx, walk.z)) walk.x += dx; // try each direction on its own so you slide along walls
   if (dz && canStand(walk.x, walk.z + dz)) walk.z += dz;
-  walk.y += (standY(walk.x, walk.z) + EYE - walk.y) * Math.min(1, dt * 10);
+  const nowSwim = swimming(walk.x, walk.z);
+  if (nowSwim !== walk.swim) { // jumping in or climbing out
+    walk.swim = nowSwim;
+    if (nowSwim) { if (G.sfx) G.sfx('splash'); if (!walk.swamOnce) { walk.swamOnce = true; G.toast('🏊 Splash! You are swimming. Swim to the shore to walk again.', 'good'); } }
+  }
+  const bob = nowSwim ? Math.sin(G.time * 2.4) * .006 : 0;
+  walk.y += (standY(walk.x, walk.z) + EYE + bob - walk.y) * Math.min(1, dt * (nowSwim ? 4 : 10));
 }
 // tapping 🚶 opens the map so you can choose where to appear
 V.walkStart = () => {
@@ -516,7 +529,7 @@ V.walkAt = i => {
   if (G.map[i].b === 'road') { const c = G.roadLinks(i); if ((c[0] || c[1]) && !(c[2] || c[3])) yaw = Math.PI / 2; else if ((c[2] || c[3]) && !(c[0] || c[1])) yaw = 0; }
   const first = !walk.on; closePicker();
   Object.assign(walk, { on: true, x, z, yaw, pitch: .05, jx: 0, jy: 0 });
-  walk.y = standY(x, z) + EYE; cam.spin = false;
+  walk.y = standY(x, z) + EYE; walk.swim = swimming(x, z); cam.spin = false;
   showWalkUI(true);
   if (first) G.toast('🚶 You are walking in your city! Use WASD or the joystick to walk, drag to look around, and tap the map to go somewhere else.', 'good');
   return true;
@@ -613,7 +626,7 @@ function openPicker() {
   if (!picker) {
     picker = document.createElement('div'); picker.id = 'v3pick'; picker.hidden = true;
     picker.innerHTML = `<div class="card"><button class="x" title="Close">✕</button><h2>🚶 Where do you want to go?</h2>
-      <p style="margin:0">Tap a street, park or grass. You can't stand on buildings or water.</p><canvas></canvas>
+      <p style="margin:0">Tap a street, park, grass or water (you can swim!). You can't stand on buildings.</p><canvas></canvas>
       <div class="legend"><span><i style="background:#3e404a"></i>Roads</span><span><i style="background:#60c460"></i>Homes</span><span><i style="background:#568ce6"></i>Shops</span>
       <span><i style="background:#deb43c"></i>Factories</span><span><i style="background:#46a046"></i>Parks</span><span><i style="background:#d7d7e1"></i>Buildings</span><span><i style="background:#377dc8"></i>Water</span></div></div>`;
     document.body.appendChild(picker);
@@ -623,7 +636,7 @@ function openPicker() {
     pickCv.addEventListener('pointerdown', e => {
       const r = pickCv.getBoundingClientRect(), gx = Math.floor((e.clientX - r.left) / pickScale), gz = Math.floor((e.clientY - r.top) / pickScale);
       if (!G.inb(gx, gz)) return;
-      if (V.walkAt(gz * G.N + gx)) closePicker(); else G.toast('🚧 You can\'t stand there. Pick a street, park or grass.', 'bad');
+      if (V.walkAt(gz * G.N + gx)) closePicker(); else G.toast('🚧 You can\'t stand on a building. Pick a street, park, grass or water.', 'bad');
     });
   }
   makeMapImage();

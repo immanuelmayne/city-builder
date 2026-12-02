@@ -11,7 +11,7 @@ const PX = 1 / 34;                 // 2D pixels -> 3D units (1 tile = 1 unit)
 const ELU = () => G.EL * PX;       // one elevation step
 const cam = V.cam = { tx: 24, tz: 24, yaw: Math.PI / 4, pitch: .62, dist: 22, spin: false };
 // walking as a person: position, which way you face, and the on-screen joystick
-const walk = V.walk = { on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, jx: 0, jy: 0 };
+const walk = V.walk = { on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, jx: 0, jy: 0, hop: 0, vy: 0 };
 const EYE = .09; // eye height (a house is about .3 tall)
 
 // ---------- mesh builder ----------
@@ -522,8 +522,19 @@ function walkStep(dt) {
     if (nowSwim) { if (G.sfx) G.sfx('splash'); if (!walk.swamOnce) { walk.swamOnce = true; G.toast('🏊 Splash! You are swimming. Swim to the shore to walk again.', 'good'); } }
   }
   const bob = nowSwim ? Math.sin(G.time * 2.4) * .006 : 0;
+  if (walk.hop > 0 || walk.vy > 0) { // in the air after a jump
+    walk.vy -= 7 * dt; walk.hop += walk.vy * dt;
+    if (walk.hop <= 0 || nowSwim) { walk.hop = 0; walk.vy = 0; }
+    walk.y = standY(walk.x, walk.z) + EYE + walk.hop;
+    return;
+  }
   walk.y += (standY(walk.x, walk.z) + EYE + bob - walk.y) * Math.min(1, dt * (nowSwim ? 4 : 10));
 }
+// jump (Space or the ⤴️ button); not while swimming or already in the air
+V.jump = () => {
+  if (!walk.on || walk.swim || walk.hop > 0 || walk.vy > 0) return false;
+  walk.vy = 1.15; walk.hop = .0001; return true;
+};
 // tapping 🚶 opens the map so you can choose where to appear
 V.walkStart = () => {
   if (!V.active) V.enter(); if (!V.active) return;
@@ -540,18 +551,19 @@ V.walkAt = i => {
   Object.assign(walk, { on: true, x, z, yaw, pitch: .05, jx: 0, jy: 0 });
   walk.y = standY(x, z) + EYE; walk.swim = swimming(x, z); cam.spin = false;
   showWalkUI(true);
-  if (first) G.toast('🚶 You are walking in your city! Use WASD or the joystick to walk, drag to look around, and tap the map to go somewhere else.', 'good');
+  if (first) G.toast('🚶 You are walking in your city! Use WASD or the joystick to walk, Space or ⤴️ to jump, drag to look around, and tap the map to go somewhere else.', 'good');
   return true;
 };
 V.walkStop = () => {
   if (!walk.on) return;
   walk.on = false; cam.tx = walk.x; cam.tz = walk.z; cam.yaw = walk.yaw; showWalkUI(false);
 };
-let joy = null;
+let joy = null, jumpBtn = null;
 function showWalkUI(on) {
   if (bar) { const b = bar.querySelector('[data-a=w]'); if (b) { b.classList.toggle('on', on); b.title = on ? 'Stop walking (look from the sky)' : 'Walk around as a person'; } }
   if (on && !joy) buildJoystick();
   if (joy) joy.hidden = !on;
+  if (jumpBtn) jumpBtn.hidden = !on;
   if (on && !mini) buildMini();
   if (mini) { mini.hidden = !on; if (on) placeMini(); }
 }
@@ -680,6 +692,14 @@ function buildJoystick() {
   joy.addEventListener('pointerdown', e => { id = e.pointerId; joy.setPointerCapture(id); set(e); e.preventDefault(); });
   joy.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
   joy.addEventListener('pointerup', reset); joy.addEventListener('pointercancel', reset);
+  // jump button on the other side, for thumbs
+  jumpBtn = document.createElement('button'); jumpBtn.id = 'v3jump'; jumpBtn.hidden = true; jumpBtn.title = 'Jump (Space)'; jumpBtn.textContent = '⤴️';
+  const js = document.createElement('style');
+  js.textContent = `#v3jump { position: fixed; right: calc(70px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
+    border-radius: 50%; font-size: 28px; background: rgba(18,24,38,.55); border: 2px solid rgba(255,255,255,.35); z-index: 3; touch-action: none; }
+    #v3jump[hidden] { display: none; } #v3jump:active { background: rgba(255,210,63,.9); }`;
+  document.head.appendChild(js); document.body.appendChild(jumpBtn);
+  jumpBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); V.jump(); });
 }
 
 let bar = null, btn = null;
@@ -744,6 +764,7 @@ G.on('key', e => {
   if (V.active && k === 'g') { if (walk.on) V.walkStop(); else V.walkStart(); return true; }
   if (picker && !picker.hidden && e.key === 'Escape') { closePicker(); return true; }
   if (walk.on && k === 'm') { openPicker(); return true; }
+  if (walk.on && e.key === ' ') { e.preventDefault(); V.jump(); return true; }
   if (walk.on && e.key === 'Escape') { V.walkStop(); return true; }
   if (V.active && (e.key === '+' || e.key === '=')) { zoom(1 / 1.15); return true; }
   if (V.active && e.key === '-') { zoom(1.15); return true; }

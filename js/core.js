@@ -68,7 +68,7 @@ G.dateText = () => `${G.MONTHS[Math.floor(G.day / 30) % 12]} ${G.day % 30 + 1}, 
 G.RES = [0, 12, 40, 110]; G.CJOB = [0, 8, 25, 60]; G.IJOB = [0, 12, 30, 70];
 G.MAXLVL = 3;
 G.MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-G.SPEEDS = [0, 1, 3, 8]; G.DAY_SEC = 12; // one day = one full day/night cycle
+G.SPEEDS = [0, 1, 3, 8]; G.DAY_SEC = 6; // one day = one full day/night cycle (6 seconds at normal speed)
 // time of day 0..24: each new day starts at sunrise (6 AM)
 G.hour = () => (6 + Math.min(1, Math.max(0, G.acc / G.DAY_SEC)) * 24) % 24;
 G.MOVE_IN_FEE = 5;

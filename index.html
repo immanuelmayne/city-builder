@@ -18,7 +18,7 @@
   button.on { background: var(--acc); color: #1b1b1b; border-color: var(--acc); }
   select { font: inherit; color: var(--txt); background: #1d2538; border: 1px solid var(--line); border-radius: 9px; padding: 4px 6px; }
 
-  #top { top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 7px 12px; }
+  #top { top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 7px 12px; }
   .stat { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
   .stat b { font-size: 15px; }
   .stat small { color: var(--mut); font-size: 12px; }
@@ -35,8 +35,8 @@
   .barbox::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255,255,255,.4); }
   .fill { position: absolute; left: 0; right: 0; border-radius: 3px; transition: all .4s; }
 
-  #tools { left: 50%; transform: translateX(-50%); bottom: 8px; max-width: calc(100% - 16px); display: flex; gap: 5px;
-    padding: 6px; overflow-x: auto; scrollbar-width: thin; }
+  #tools { left: 50%; transform: translateX(-50%); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 16px); display: flex; gap: 5px;
+    padding: 6px; overflow-x: auto; }
   .tool { flex: 0 0 auto; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border-radius: 10px; }
   .tool .ic { font-size: 22px; line-height: 1.1; }
   .tool .nm { font-size: 11px; white-space: nowrap; }
@@ -61,7 +61,7 @@
 
   .modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,8,16,.6); z-index: 10; }
   .modal[hidden] { display: none; }
-  #help { z-index: 11; } /* opens on top of the start screen and the menu */
+  #help { z-index: 12; } /* opens on top of the start screen and the menu */
   .card { background: #161d2e; border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px; width: min(440px, 92vw); max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
   .card h1 { margin: 0 0 4px; font-size: 34px; letter-spacing: .5px; }
   .card h1 span { color: var(--acc); }
@@ -74,6 +74,45 @@
   .card li { margin: 4px 0; }
   .card li b { color: var(--txt); }
 
+  .tool.locked { opacity: .45; }
+  #catpop { left: 50%; transform: translateX(-50%); bottom: 92px; max-width: calc(100% - 16px); padding: 6px 8px 8px; z-index: 3; }
+  #catpop .cattitle { font-size: 12px; color: var(--mut); margin: 0 0 4px 4px; }
+  #catpop .catrow { display: flex; gap: 5px; overflow-x: auto; }
+  #catpop:not([hidden]) ~ #tip { display: none; }
+  .card { position: relative; }
+  .card.wide { width: min(720px, 94vw); }
+  .card .x { position: absolute; right: 12px; top: 12px; }
+  .card .row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed rgba(255,255,255,.08); }
+  .card select, .card input[type=range] { width: 100%; }
+  #cityList:empty { display: none; }
+  #cityList { margin: 10px 0 4px; max-height: 38vh; overflow-y: auto; }
+  .cityRow { display: flex; gap: 6px; }
+  .cityRow .cityGo { flex: 1; text-align: left; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .cityRow .cityGo b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cityRow .cityGo small { font-weight: 400; font-size: 12px; opacity: .8; }
+  .cityRow .cityDel { width: 48px; flex: none; }
+  /* How to play: tabs of short tips */
+  .htabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 14px; }
+  .htabs button { padding: 6px 11px; font-size: 14px; border-radius: 20px; }
+  .hpage { display: grid; gap: 12px; margin-bottom: 14px; }
+  .hpage[hidden] { display: none; }
+  .tip { display: flex; gap: 12px; align-items: center; }
+  .tip span { font-size: 24px; width: 36px; text-align: center; flex: none; }
+  .tip p { margin: 0; color: var(--mut); line-height: 1.4; }
+  .tip b { color: var(--txt); }
+  /* scrollbars: very thin and in the game's colours, or hidden on sideways strips */
+  * { scrollbar-width: thin; scrollbar-color: rgba(255,210,63,.45) transparent; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,210,63,.45); border-radius: 4px; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  #tools, #catpop .catrow, #top { scrollbar-width: none; }
+  #tools::-webkit-scrollbar, #catpop .catrow::-webkit-scrollbar, #top::-webkit-scrollbar { display: none; }
+  #startExtra:empty { display: none; }
+  #startExtra { display: grid; gap: 8px; margin-bottom: 8px; }
+  #topExtra:empty { display: none; }
+  #topBtns, #topExtra { flex-wrap: wrap; } /* lots of buttons: wrap instead of running off the screen */
+  #menuBtn { font-size: 18px; padding: 4px 11px; }
   @media (max-width: 720px) {
     #top { gap: 4px 10px; padding: 6px 8px; font-size: 13px; }
     .stat b { font-size: 13px; }
@@ -88,8 +127,9 @@
 <canvas id="c"></canvas>
 
 <div id="top" class="panel">
+  <button id="menuBtn" title="Menu">☰</button>
   <div class="stat city"><b id="cityName">City</b><small id="cityTitle">Empty land</small></div>
-  <div class="stat" title="Money (and how much you gain or lose each month)"><span>💰</span><b id="money"></b><small id="flow"></small></div>
+  <div class="stat" title="Your money (and how much tax you collect each month)"><span>💰</span><b id="money"></b><small id="flow"></small></div>
   <div class="stat" title="Population"><span>👥</span><b id="pop"></b></div>
   <div class="stat" title="Happiness"><span>😊</span><b id="happy"></b></div>
   <div class="stat hide-sm" title="Jobs"><span>💼</span><b id="jobs"></b></div>
@@ -103,17 +143,11 @@
   <div class="grp" title="Tax rate. Higher taxes bring more money but fewer people want to move in.">
     Tax <button id="taxDn">−</button><b id="tax">9%</b><button id="taxUp">+</button>
   </div>
-  <div class="grp">
-    <select id="overlay" title="Map view">
-      <option value="">🗺️ Normal view</option>
-      <option value="value">💎 Land value</option>
-      <option value="pol">🏭 Pollution</option>
-      <option value="util">⚡ Power &amp; water</option>
-      <option value="serv">🚓 Services</option>
-    </select>
+  <div class="grp" id="topBtns">
+    <select id="overlay" title="Map view"></select>
     <button id="dayBtn" title="Day/night cycle">🌗</button>
     <button id="sndBtn" title="Sound">🔊</button>
-    <button id="menuBtn" title="Menu">☰</button>
+    <span id="topExtra" class="grp"></span>
   </div>
 </div>
 
@@ -124,6 +158,7 @@
 </div>
 
 <div id="tip"></div>
+<div id="catpop" class="panel" hidden></div>
 <div id="tools" class="panel"></div>
 <div id="info" class="panel" hidden></div>
 <div id="toasts"></div>
@@ -133,7 +168,8 @@
     <h2>☰ Menu</h2>
     <button class="big" id="mSave">💾 Save city</button>
     <button class="big" id="mHelp">❓ How to play</button>
-    <button class="big" id="mNew">🆕 Start a new city</button>
+    <div id="menuExtra"></div>
+    <button class="big" id="mNew">🏙️ My cities</button>
     <button class="big primary" id="mClose">Back to my city</button>
   </div>
 </div>
@@ -141,16 +177,48 @@
 <div id="help" class="modal" hidden>
   <div class="card">
     <h2>❓ How to play</h2>
-    <ul>
-      <li><b>Roads first.</b> Drag with 🛣️ Road to draw streets. Zones must be within 2 tiles of a road.</li>
-      <li><b>Zone land.</b> 🏠 Homes bring people, 🏪 Shops and 🏭 Factories give them jobs. Watch the <b>R C I</b> bars to see what's wanted.</li>
-      <li><b>Power.</b> Nothing grows without ⚡ electricity. One Power Plant powers about 250 units for the whole city.</li>
-      <li><b>Water.</b> Buildings can't grow past level 1 without a 💧 Water Tower.</li>
-      <li><b>Happy people</b> like 🌳 parks, trees, water views, 🚓 police, 🚒 fire stations and 🏫 schools, and hate factory pollution. Happier land grows taller buildings.</li>
-      <li><b>Money.</b> New residents pay $5 each when they move in, and taxes come in every month. Services cost upkeep. Raising taxes earns more but slows growth.</li>
-      <li><b>Fires</b> can break out once your city grows. Fire stations put them out fast.</li>
-    </ul>
-    <p><b>Controls:</b> left-click / tap to build, drag to paint. Right-drag, middle-drag or the ✋ tool (or WASD / arrow keys) to move. Mouse wheel or pinch to zoom. Keys 1–9 and 0 pick tools, Space pauses.</p>
+    <div class="htabs" role="tablist">
+      <button class="on" data-h="start">🏁 Start</button><button data-h="money">💰 Money</button><button data-h="grow">🏗️ Grow</button><button data-h="fun">🎉 Fun</button><button data-h="keys">🎮 Controls</button>
+    </div>
+    <div class="hpage" data-h="start">
+      <div class="tip"><span>🛣️</span><p><b>Roads first.</b> Drag with Road to draw streets.</p></div>
+      <div class="tip"><span>🏠</span><p><b>Zone land</b> near roads. Homes bring people, 🏪 Shops and 🏭 Factories give them jobs.</p></div>
+      <div class="tip"><span>📊</span><p><b>R C I bars</b> show what your city wants more of.</p></div>
+      <div class="tip"><span>⚡</span><p><b>Power.</b> Nothing grows without a Power Plant.</p></div>
+      <div class="tip"><span>💧</span><p><b>Water.</b> A Water Tower lets buildings grow taller.</p></div>
+      <div class="tip"><span>😊</span><p><b>Happy people</b> like parks, trees, water, police, fire stations and schools.</p></div>
+    </div>
+    <div class="hpage" data-h="money" hidden>
+      <div class="tip"><span>👑</span><p><b>You're the mayor,</b> so the taxes are yours!</p></div>
+      <div class="tip"><span>🪙</span><p><b>Taxes</b> fly into your money every month, and new people pay $5 when they move in.</p></div>
+      <div class="tip"><span>🛡️</span><p><b>You never lose money.</b> You only spend it when you build, and it never goes below $0.</p></div>
+      <div class="tip"><span>📈</span><p><b>Higher taxes</b> earn more, but fewer people move in.</p></div>
+      <div class="tip"><span>📜</span><p><b>Mayor's desk:</b> 📜 City Rules, 💰 Budget and 🤝 trade with neighbour towns.</p></div>
+    </div>
+    <div class="hpage" data-h="grow" hidden>
+      <div class="tip"><span>🏙️</span><p><b>Lots of cities.</b> ☰ Menu → My cities to switch or start a new one.</p></div>
+      <div class="tip"><span>🗺️</span><p><b>Maps:</b> Classic, Island, Mountains, Desert or Snow, from Small to Huge.</p></div>
+      <div class="tip"><span>⛰️</span><p><b>Land.</b> Buy the plot next door, and raise, lower or dig the ground.</p></div>
+      <div class="tip"><span>🗿</span><p><b>Landmarks</b> unlock as you grow. Tourists visit and pay you.</p></div>
+      <div class="tip"><span>🎓</span><p><b>Schools</b> turn factories into clean 🔬 labs, and nice areas grow mansions.</p></div>
+      <div class="tip"><span>🚌</span><p><b>Transit</b> takes cars off busy roads. The Traffic view shows jams in red.</p></div>
+    </div>
+    <div class="hpage" data-h="fun" hidden>
+      <div class="tip"><span>🧊</span><p><b>3D mode.</b> Press 🧊 or V and spin your city around.</p></div>
+      <div class="tip"><span>🚶</span><p><b>Walk as a person.</b> In 3D tap 🚶 and walk your streets.</p></div>
+      <div class="tip"><span>📷</span><p><b>Photo mode.</b> Press 📷 or P and save a postcard.</p></div>
+      <div class="tip"><span>💬</span><p><b>Citizens.</b> Inspect a home to meet people, or 🎥 follow a car.</p></div>
+      <div class="tip"><span>🏆</span><p><b>Badges and challenges</b> for ⭐⭐⭐.</p></div>
+      <div class="tip"><span>🌦️</span><p><b>Seasons, weather</b>, parades, fireworks and lucky surprises.</p></div>
+    </div>
+    <div class="hpage" data-h="keys" hidden>
+      <div class="tip"><span>👆</span><p><b>Tap or click</b> to build. Drag to draw roads and zones.</p></div>
+      <div class="tip"><span>✋</span><p><b>Move:</b> right-drag, the ✋ tool, or WASD / arrow keys.</p></div>
+      <div class="tip"><span>🔍</span><p><b>Zoom:</b> mouse wheel or pinch.</p></div>
+      <div class="tip"><span>⌨️</span><p><b>Keys:</b> 1–9 and 0 pick tools, Space pauses, B bulldozes.</p></div>
+      <div class="tip"><span>🧊</span><p><b>In 3D:</b> drag or Q / E spins, R / F tilts, G walks, Shift runs.</p></div>
+      <div class="tip"><span>🔊</span><p><b>Sound button:</b> all sounds, effects only, or off.</p></div>
+    </div>
     <button class="big primary" id="hClose">Got it!</button>
   </div>
 </div>
@@ -161,949 +229,35 @@
     <p>Lay out roads, zone homes, shops and factories, keep the lights on, and grow a hamlet into a metropolis.</p>
     <label>Name your city</label>
     <input id="nameIn" maxlength="24" placeholder="New Immaniville">
+    <div id="startExtra"></div>
     <button class="big primary" id="newBtn">🏗️ Build a new city</button>
-    <button class="big" id="contBtn" hidden></button>
+    <div id="cityList"></div>
     <button class="big" id="sHelp">❓ How to play</button>
   </div>
 </div>
 
-<script>
-'use strict';
-// ---------- constants ----------
-const N = 48, TW = 64, TH = 32, HW = TW / 2, HH = TH / 2;
-const KEY = 'city-builder-save-v1';
-const TYPES = ['', 'road', 'R', 'C', 'I', 'park', 'power', 'water', 'police', 'fire', 'school', 'rubble'];
-const TOOLS = [
-  { id: 'inspect', icon: '🔍', name: 'Inspect', cost: 0, tip: 'Click any tile to see what is going on there.' },
-  { id: 'road', icon: '🛣️', name: 'Road', cost: 10, drag: 1, tip: 'Drag to draw roads. Bridges over water cost $50.' },
-  { id: 'R', icon: '🏠', name: 'Homes', cost: 40, drag: 1, tip: 'Residential zone. Drag to zone. New residents pay $5 each when they move in.' },
-  { id: 'C', icon: '🏪', name: 'Shops', cost: 50, drag: 1, tip: 'Commercial zone. Shops and offices give jobs.' },
-  { id: 'I', icon: '🏭', name: 'Factories', cost: 60, drag: 1, tip: 'Industrial zone. Lots of jobs, but polluting.' },
-  { id: 'power', icon: '⚡', name: 'Power Plant', cost: 1500, tip: 'Makes 250 power for the whole city. Pollutes. $80/month.' },
-  { id: 'water', icon: '💧', name: 'Water Tower', cost: 700, tip: 'Makes 200 water. Buildings need it to grow past level 1. $40/month.' },
-  { id: 'park', icon: '🌳', name: 'Park', cost: 120, tip: 'Makes nearby land nicer and cleans pollution. $5/month.' },
-  { id: 'police', icon: '🚓', name: 'Police', cost: 600, radius: 9, tip: 'Makes nearby people feel safe. $60/month.' },
-  { id: 'fire', icon: '🚒', name: 'Fire Station', cost: 600, radius: 9, tip: 'Puts out fires quickly nearby. $60/month.' },
-  { id: 'school', icon: '🏫', name: 'School', cost: 900, radius: 10, tip: 'Educated, happier neighbourhoods. $80/month.' },
-  { id: 'tree', icon: '🌲', name: 'Tree', cost: 5, drag: 1, tip: 'Plant trees. They make land a little nicer.' },
-  { id: 'bulldoze', icon: '🚜', name: 'Bulldoze', cost: 5, drag: 1, tip: 'Clear anything. Drag to clear lots.' },
-  { id: 'pan', icon: '✋', name: 'Move', cost: 0, tip: 'Drag to move around the map.' },
-];
-const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
-const UPKEEP = { park: 5, power: 80, water: 40, police: 60, fire: 60, school: 80 };
-const SERVICES = { power: 1, water: 1, police: 1, fire: 1, school: 1 };
-const POWER_CAP = 250, WATER_CAP = 200;
-const RES = [0, 12, 40, 110], CJOB = [0, 8, 25, 60], IJOB = [0, 12, 30, 70];
-const NAMES = { '': 'Empty land', road: 'Road', R: 'Homes', C: 'Shops', I: 'Factories', park: 'Park', power: 'Power Plant',
-  water: 'Water Tower', police: 'Police Station', fire: 'Fire Station', school: 'School', rubble: 'Rubble' };
-const LVNAMES = { R: ['Zoned lot', 'Cottage', 'Townhouse', 'Apartment Tower'], C: ['Zoned lot', 'Corner Shop', 'Office Block', 'Skyscraper'],
-  I: ['Zoned lot', 'Workshop', 'Factory', 'Heavy Industry'] };
-const MILESTONES = [[0, 'Empty land'], [30, 'Hamlet'], [200, 'Village'], [1000, 'Town'], [4000, 'City'], [12000, 'Big City'], [30000, 'Metropolis'], [70000, 'Megalopolis']];
-const SPEEDS = [0, 1, 3, 8], DAY_SEC = 0.5;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-// ---------- state ----------
-let map = [], cityName = 'City', money = 25000, day = 0, tax = 9, msIdx = 0, speed = 1, acc = 0;
-let tool = 'road', overlay = '', dayCycle = true, sound = true, playing = false, sel = -1;
-let lastIncome = 0, lastExp = 0, lastTipKey = '', lastTipDay = -999;
-const pol = new Float32Array(N * N), green = new Float32Array(N * N), des = new Float32Array(N * N);
-const covP = new Uint8Array(N * N), covF = new Uint8Array(N * N), covS = new Uint8Array(N * N), near = new Uint8Array(N * N);
-const S = { pop: 0, cj: 0, ij: 0, roads: 0, upkeep: 0, pSup: 0, pUse: 0, wSup: 0, wUse: 0, happy: 50, demR: 1, demC: .5, demI: 1,
-  zones: 0, noPow: 0, noWat: 0, noRoad: 0, counts: {}, roadList: [] };
-
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-let W = 0, H = 0, DPR = 1;
-const cam = { x: 0, y: N * HH, z: 1 };
-const $ = id => document.getElementById(id);
-
-function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-const hsh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return s - Math.floor(s); };
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const fmt = n => Math.round(n).toLocaleString();
-
-// ---------- map ----------
-function newTile(v) { return { water: false, tree: false, b: '', lvl: 0, v, fire: 0, pow: false, wat: false, bad: 0 }; }
-function genMap(seed) {
-  const rnd = mulberry32(seed);
-  map = []; for (let i = 0; i < N * N; i++) map.push(newTile(rnd()));
-  const lakes = 2 + (rnd() * 2 | 0);
-  for (let l = 0; l < lakes; l++) {
-    const cx = rnd() * N, cy = rnd() * N, r = 2.5 + rnd() * 4;
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const d = Math.hypot(x - cx, y - cy) + (rnd() - .5) * 1.4;
-      if (d < r) map[y * N + x].water = true;
-    }
-  }
-  // a river running across the map
-  let ry = 6 + rnd() * (N - 12);
-  const side = rnd() < .5;
-  for (let k = 0; k < N; k++) {
-    ry = clamp(ry + (rnd() - .5) * 1.3, 2, N - 3);
-    for (let w = 0; w < 2; w++) {
-      const a = k, b = Math.round(ry) + w;
-      const i = side ? b * N + a : a * N + b;
-      map[i].water = true;
-    }
-  }
-  // forests
-  for (let f = 0; f < 9; f++) {
-    const cx = rnd() * N, cy = rnd() * N, r = 2 + rnd() * 5;
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const d = Math.hypot(x - cx, y - cy), t = map[y * N + x];
-      if (d < r && !t.water && rnd() < .8 * (1 - d / r) + .1) t.tree = true;
-    }
-  }
-  for (const t of map) if (!t.water && rnd() < .03) t.tree = true;
-}
-
-// ---------- simulation ----------
-function spread(arr, x, y, r, s) {
-  for (let dy = -r; dy <= r; dy++) { const yy = y + dy; if (yy < 0 || yy >= N) continue;
-    for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx < 0 || xx >= N) continue;
-      const d = Math.hypot(dx, dy); if (d <= r) arr[yy * N + xx] += s * (1 - d / (r + 1)); } }
-}
-function cover(arr, x, y, r) {
-  for (let dy = -r; dy <= r; dy++) { const yy = y + dy; if (yy < 0 || yy >= N) continue;
-    for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx < 0 || xx >= N) continue;
-      if (dx * dx + dy * dy <= r * r) arr[yy * N + xx] = 1; } }
-}
-const isZone = b => b === 'R' || b === 'C' || b === 'I';
-
-function recompute() {
-  pol.fill(0); green.fill(0); covP.fill(0); covF.fill(0); covS.fill(0); near.fill(0);
-  let pop = 0, cj = 0, ij = 0, roads = 0, upkeep = 0, pSup = 0, wSup = 0;
-  const counts = {}; const roadList = [];
-  for (let i = 0; i < N * N; i++) {
-    const t = map[i], x = i % N, y = (i / N) | 0;
-    if (t.water) spread(green, x, y, 2, .25);
-    if (t.tree && !t.b) { spread(green, x, y, 1, .2); spread(pol, x, y, 1, -.4); }
-    if (t.b) counts[t.b] = (counts[t.b] || 0) + 1;
-    upkeep += UPKEEP[t.b] || 0;
-    switch (t.b) {
-      case 'road':
-        roads++; roadList.push(i); spread(pol, x, y, 1, .12);
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-          if (Math.abs(dx) + Math.abs(dy) > 2) continue;
-          const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < N && yy < N) near[yy * N + xx] = 1;
-        }
-        break;
-      case 'R': pop += RES[t.lvl]; break;
-      case 'C': cj += CJOB[t.lvl]; break;
-      case 'I': ij += IJOB[t.lvl]; if (t.lvl) spread(pol, x, y, 4, t.lvl * 2.2); break;
-      case 'power': pSup += POWER_CAP; spread(pol, x, y, 6, 8); break;
-      case 'water': wSup += WATER_CAP; break;
-      case 'park': spread(green, x, y, 3, 1); spread(pol, x, y, 3, -2.5); break;
-      case 'police': cover(covP, x, y, TOOL.police.radius); break;
-      case 'fire': cover(covF, x, y, TOOL.fire.radius); break;
-      case 'school': cover(covS, x, y, TOOL.school.radius); break;
-    }
-  }
-  // share out power and water
-  let pUse = 0, wUse = 0, zones = 0, noPow = 0, noWat = 0, noRoad = 0;
-  for (let i = 0; i < N * N; i++) {
-    const t = map[i], z = isZone(t.b), sv = SERVICES[t.b] && t.b !== 'power';
-    if (!z && !sv) { t.pow = t.b === 'power'; t.wat = false; continue; }
-    const pn = z ? 1 + t.lvl * 2 : 4, wn = z ? Math.max(1, t.lvl * 2) : 2;
-    t.pow = pUse + pn <= pSup; if (t.pow) pUse += pn;
-    t.wat = wUse + wn <= wSup; if (t.wat) wUse += wn;
-    if (z) { zones++; if (!t.pow) noPow++; if (!t.wat && t.lvl >= 1) noWat++; if (!near[i]) noRoad++; }
-  }
-  // land value
-  let hs = 0, hw = 0;
-  for (let i = 0; i < N * N; i++) {
-    const d = .42 + Math.min(.28, green[i] * .12) + (covP[i] ? .08 : 0) + (covF[i] ? .05 : 0) + (covS[i] ? .1 : 0)
-      - Math.max(0, pol[i]) * .035 - (tax - 9) * .012;
-    des[i] = clamp(d, 0, 1);
-    const t = map[i]; if (t.b === 'R' && t.lvl) { hs += des[i] * RES[t.lvl]; hw += RES[t.lvl]; }
-  }
-  const workers = pop * .55, jobs = cj + ij;
-  const unemp = workers > 0 ? Math.max(0, workers - jobs) / workers : 0;
-  S.happy = hw ? clamp(hs / hw * 100 + 12 - unemp * 35, 0, 100) : 50;
-  const taxP = (tax - 9) * .045;
-  S.demR = clamp((jobs - workers + 45) / (45 + pop * .08) - taxP, -1, 1);
-  S.demC = clamp((pop * .2 - cj + 12) / (20 + pop * .04) - taxP, -1, 1);
-  S.demI = clamp((pop * .3 - ij + 30) / (25 + pop * .05) - taxP, -1, 1);
-  Object.assign(S, { pop, cj, ij, roads, upkeep, pSup, pUse, wSup, wUse, zones, noPow, noWat, noRoad, counts, roadList });
-}
-
-function levelCap(t, i) {
-  const d = des[i], p = S.pop;
-  if (t.b === 'R') return d >= .68 && p >= 400 ? 3 : d >= .45 ? 2 : 1;
-  if (t.b === 'C') return p >= 1200 && d >= .5 ? 3 : p >= 150 ? 2 : 1;
-  return p >= 900 ? 3 : p >= 120 ? 2 : 1;
-}
-
-function simDay() {
-  day++;
-  recompute();
-  const dem = { R: S.demR, C: S.demC, I: S.demI };
-  for (let i = 0; i < N * N; i++) {
-    const t = map[i];
-    if (!isZone(t.b) || t.fire) continue;
-    const d = dem[t.b];
-    if (!near[i] || !t.pow) {
-      t.bad++;
-      if (t.bad > 15 && t.lvl > 0 && Math.random() < .08) t.lvl--;
-      continue;
-    }
-    t.bad = 0;
-    const cap = levelCap(t, i);
-    if (t.lvl < 3 && t.lvl < cap && d > 0 && (t.lvl < 1 || t.wat) && Math.random() < .012 + .05 * d) {
-      t.lvl++; t.v = Math.random();
-      if (t.b === 'R') { // new residents pay a one-time move-in fee
-        const gain = (RES[t.lvl] - RES[t.lvl - 1]) * MOVE_IN_FEE;
-        money += gain; moveIns += gain; floatText(i, `+$${fmt(gain)}`, '#7dff9b');
-      }
-    } else if (t.lvl > 0 && ((t.lvl > cap && Math.random() < .01) || (d < -.5 && Math.random() < .006) || (t.lvl >= 2 && !t.wat && Math.random() < .03))) {
-      t.lvl--;
-    }
-  }
-  fires();
-  if (day % 30 === 0) monthEnd();
-  recompute();
-  updateUI();
-  if (sel >= 0) renderInfo();
-}
-
-function fires() {
-  const list = [];
-  for (let i = 0; i < N * N; i++) if (map[i].fire) list.push(i);
-  for (const i of list) {
-    const t = map[i], x = i % N, y = (i / N) | 0;
-    t.fire--;
-    if (!covF[i]) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= N || yy >= N) continue;
-      const n = map[yy * N + xx];
-      if (!n.fire && burnable(n) && Math.random() < .07) n.fire = 12;
-    }
-    if (t.fire <= 0) {
-      t.fire = 0;
-      if (covF[i] && Math.random() < .6) continue; // firefighters saved it
-      if (isZone(t.b)) t.lvl = 0; else { t.b = 'rubble'; t.lvl = 0; }
-    }
-  }
-  if (S.pop < 300) return;
-  for (let i = 0; i < N * N; i++) {
-    const t = map[i];
-    if (!t.fire && burnable(t) && Math.random() < (covF[i] ? .000015 : .00008)) {
-      t.fire = covF[i] ? 3 : 12;
-      toast(`🔥 Fire at a ${isZone(t.b) ? LVNAMES[t.b][t.lvl] : NAMES[t.b]}!${covF[i] ? ' Firefighters are on the way.' : ' Build a 🚒 Fire Station nearby.'}`, 'bad');
-    }
-  }
-}
-const burnable = t => (isZone(t.b) && t.lvl > 0) || (t.b && t.b !== 'road' && t.b !== 'park' && t.b !== 'rubble');
-
-function monthEnd() {
-  lastIncome = Math.round((S.pop * 4 + (S.cj + S.ij) * 3) * tax / 100);
-  lastExp = Math.round(S.roads * .3 + S.upkeep);
-  money += lastIncome - lastExp;
-  if (lastIncome || lastExp || moveIns) {
-    const net = lastIncome - lastExp;
-    moneyPop(`🧾 Taxes +$${fmt(lastIncome)} · Upkeep −$${fmt(lastExp)}${moveIns ? ` · Move-ins +$${fmt(moveIns)}` : ''}`, net + moveIns >= 0);
-  }
-  moveIns = 0;
-  // milestones
-  while (msIdx + 1 < MILESTONES.length && S.pop >= MILESTONES[msIdx + 1][0]) {
-    msIdx++;
-    const bonus = msIdx * 1000;
-    money += bonus;
-    toast(`🎉 ${cityName} is now a ${MILESTONES[msIdx][1]}! Bonus +$${fmt(bonus)}`, 'good');
-    beep(660, .12, 'triangle', .05); setTimeout(() => beep(880, .18, 'triangle', .05), 120);
-  }
-  advisor();
-  save();
-}
-
-function advisor() {
-  const c = S.counts, tips = [];
-  if (money < 0) tips.push(['debt', "💸 You're in debt! Raise taxes or bulldoze costly services."]);
-  if (!S.roads) tips.push(['road', '🛣️ Start by drawing some roads.']);
-  if (S.zones && !c.power) tips.push(['nopow', '⚡ Your zones need electricity! Build a Power Plant.']);
-  else if (S.noPow) tips.push(['lowpow', `⚡ Power shortage! ${S.noPow} lots have no power. Build another Power Plant.`]);
-  if (S.pop > 40 && !c.water) tips.push(['nowat', "💧 Buildings can't grow past level 1 without water. Build a Water Tower."]);
-  else if (S.noWat) tips.push(['lowwat', '💧 Water shortage! Build another Water Tower.']);
-  if (S.noRoad) tips.push(['noroad', `🛣️ ${S.noRoad} zoned lots are too far from a road.`]);
-  if (S.demR < -.3) tips.push(['jobs', '💼 People need jobs! Zone more Shops 🏪 and Factories 🏭.']);
-  if (S.demR > .5 && S.pop > 50) tips.push(['homes', '🏠 Lots of people want to move here. Zone more Homes!']);
-  if (S.pop > 600 && !c.police) tips.push(['police', '🚓 People feel unsafe. Build a Police Station.']);
-  if (S.pop > 300 && !c.fire) tips.push(['fire', '🚒 Fires are possible now. A Fire Station keeps them small.']);
-  if (S.pop > 900 && !c.school) tips.push(['school', '🏫 Families want a School nearby.']);
-  if (S.happy < 40 && S.pop > 100) tips.push(['sad', '😟 People are unhappy. Add parks, trees and services, and keep factories away from homes.']);
-  const pick = tips.find(t => t[0] !== lastTipKey || day - lastTipDay > 90);
-  if (pick) { toast(pick[1]); lastTipKey = pick[0]; lastTipDay = day; }
-}
-
-// ---------- building ----------
-let lastFail = 0;
-function fail(msg, quiet) { if (quiet) return false; if (performance.now() - lastFail > 900) { toast(msg, 'bad'); lastFail = performance.now(); beep(160, .1, 'sawtooth', .03); } return false; }
-function applyTool(i, dragging) {
-  if (i < 0) return false;
-  const t = map[i], T = TOOL[tool];
-  if (tool === 'inspect') { sel = i; renderInfo(); return true; }
-  if (tool === 'pan') return false;
-  let cost = T.cost;
-  if (tool === 'bulldoze') {
-    if (!t.b && !t.tree) return false;
-    if (money < cost) return fail('Not enough money!');
-    if (t.b) { t.b = ''; t.lvl = 0; t.fire = 0; } else t.tree = false;
-  } else if (tool === 'tree') {
-    if (t.water || t.b || t.tree) return false;
-    if (money < cost) return fail('Not enough money!');
-    t.tree = true;
-  } else {
-    if (t.b === tool) return false;
-    if (t.b) return fail('Something is already here. Bulldoze 🚜 it first.', dragging);
-    if (t.water && tool !== 'road') return fail("You can't build on water. Roads can bridge it.", dragging);
-    if (tool === 'road' && t.water) cost = 50;
-    if (money < cost) return fail('Not enough money!');
-    t.b = tool; t.lvl = 0; t.tree = false; t.bad = 0;
-  }
-  money -= cost;
-  recompute(); updateUI();
-  if (sel === i) renderInfo();
-  click();
-  return true;
-}
-let lastClick = 0;
-function click() { const n = performance.now(); if (n - lastClick > 70) { beep(520 + Math.random() * 120, .04, 'square', .025); lastClick = n; } }
-function line(a, b, fn) {
-  let x0 = a % N, y0 = (a / N) | 0; const x1 = b % N, y1 = (b / N) | 0;
-  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-  let err = dx + dy;
-  for (let guard = 0; guard < 200; guard++) {
-    fn(y0 * N + x0);
-    if (x0 === x1 && y0 === y1) break;
-    const e2 = 2 * err;
-    if (e2 >= dy) { err += dy; x0 += sx; } else { err += dx; y0 += sy; } // one axis at a time so roads stay connected
-  }
-}
-
-// ---------- cars ----------
-let cars = [];
-const CAR_COLORS = [[220, 60, 60], [60, 120, 220], [240, 240, 240], [250, 200, 40], [40, 40, 50], [80, 180, 90], [240, 140, 40]];
-function roadNbrs(i) {
-  const x = i % N, y = (i / N) | 0, out = [];
-  if (x > 0 && map[i - 1].b === 'road') out.push(i - 1);
-  if (x < N - 1 && map[i + 1].b === 'road') out.push(i + 1);
-  if (y > 0 && map[i - N].b === 'road') out.push(i - N);
-  if (y < N - 1 && map[i + N].b === 'road') out.push(i + N);
-  return out;
-}
-function updateCars(dt) {
-  const target = Math.min(160, Math.floor(S.roads / 2.5), Math.floor(S.pop / 14) + (S.roads > 4 ? 2 : 0));
-  let tries = 0;
-  while (cars.length < target && tries++ < 10) {
-    const a = S.roadList[(Math.random() * S.roadList.length) | 0], nb = roadNbrs(a);
-    if (nb.length) cars.push({ a, b: nb[(Math.random() * nb.length) | 0], p: Math.random(), c: CAR_COLORS[(Math.random() * CAR_COLORS.length) | 0], sp: .9 + Math.random() * .8 });
-  }
-  if (cars.length > target) cars.length = target;
-  const mult = speed ? Math.min(2.2, SPEEDS[speed]) : 0;
-  cars = cars.filter(c => {
-    if (map[c.a].b !== 'road' || map[c.b].b !== 'road') return false;
-    c.p += dt * c.sp * mult;
-    while (c.p >= 1) {
-      c.p -= 1;
-      const nb = roadNbrs(c.b); if (!nb.length) return false;
-      const fwd = nb.filter(n => n !== c.a);
-      const choice = fwd.length ? fwd : nb;
-      c.a = c.b; c.b = choice[(Math.random() * choice.length) | 0];
-    }
-    return true;
-  });
-}
-
-// ---------- drawing ----------
-let L = 1, NT = 0, night = false, time = 0;
-function sh(c, m) {
-  const k = m * L;
-  return `rgb(${Math.min(255, c[0] * k * (1 - .18 * NT)) | 0},${Math.min(255, c[1] * k * (1 - .08 * NT)) | 0},${Math.min(255, c[2] * k * (1 + .15 * NT)) | 0})`;
-}
-function poly(p, fill) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
-const diamond = (x, y, f) => [x, y - HH * f, x + HW * f, y, x, y + HH * f, x - HW * f, y];
-function box(x, y, f, h, c) {
-  const hw = HW * f, hh = HH * f;
-  poly([x - hw, y, x, y + hh, x, y + hh - h, x - hw, y - h], sh(c, .7));
-  poly([x, y + hh, x + hw, y, x + hw, y - h, x, y + hh - h], sh(c, .86));
-  poly([x, y - hh - h, x + hw, y - h, x, y + hh - h, x - hw, y - h], sh(c, 1.04));
-}
-function roof(x, y, f, h, rh, c) {
-  const hw = HW * f * 1.1, hh = HH * f * 1.1, by = y - h;
-  poly([x - hw, by, x, by + hh, x, by - rh], sh(c, .78));
-  poly([x, by + hh, x + hw, by, x, by - rh], sh(c, 1));
-}
-function faceQuad(ax, ay, bx, by, u1, u2, h1, h2) {
-  ctx.beginPath();
-  ctx.moveTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h1); ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h1);
-  ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h2); ctx.lineTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h2);
-  ctx.fill();
-}
-function wins(x, y, f, h, base, fh, cols, seed, glass) {
-  if (cam.z < .5) return;
-  const hw = HW * f, hh = HH * f;
-  const faces = [[x - hw, y, x, y + hh, .7], [x, y + hh, x + hw, y, .86]];
-  for (let fi = 0; fi < 2; fi++) {
-    const [ax, ay, bx, by, m] = faces[fi];
-    for (let fl = 0; base + (fl + 1) * fh <= h - 1; fl++) {
-      const h1 = base + fl * fh + fh * .3, h2 = base + fl * fh + fh * .8;
-      for (let j = 0; j < cols; j++) {
-        const lit = night && hsh(seed * 99, fl, j + fi * 7) < .55;
-        ctx.fillStyle = lit ? '#ffd877' : sh(glass, m);
-        faceQuad(ax, ay, bx, by, (j + .22) / cols, (j + .78) / cols, h1, h2);
-      }
-    }
-  }
-}
-function stripe(x, y, f, h1, h2, c) {
-  const hw = HW * f, hh = HH * f;
-  ctx.fillStyle = sh(c, .75); faceQuad(x - hw, y, x, y + hh, 0, 1, h1, h2);
-  ctx.fillStyle = sh(c, .92); faceQuad(x, y + hh, x + hw, y, 0, 1, h1, h2);
-}
-function tree(x, y, s, seed) {
-  ctx.fillStyle = sh([110, 75, 45], 1); ctx.fillRect(x - 1 * s, y - 6 * s, 2 * s, 6 * s);
-  const g = hsh(seed, 1, 2) < .5 ? [52, 128, 58] : [70, 145, 60];
-  ctx.fillStyle = sh(g, .85); ctx.beginPath(); ctx.arc(x, y - 9 * s, 5.5 * s, 0, 7); ctx.fill();
-  ctx.fillStyle = sh(g, 1.08); ctx.beginPath(); ctx.arc(x - 1.2 * s, y - 11 * s, 3.6 * s, 0, 7); ctx.fill();
-}
-function smoke(x, y, seed, n = 4) {
-  ctx.fillStyle = night ? '#8a8f9c' : '#e4e4e4';
-  for (let k = 0; k < n; k++) {
-    const p = (time * .35 + k / n + seed) % 1;
-    ctx.globalAlpha = .5 * (1 - p);
-    ctx.beginPath(); ctx.arc(x + p * 14 + Math.sin(p * 6 + seed * 9) * 2, y - p * 34, 2.5 + p * 6, 0, 7); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-function flames(x, y) {
-  for (let k = 0; k < 6; k++) {
-    const p = (time * 1.6 + k / 6) % 1;
-    ctx.globalAlpha = 1 - p; ctx.fillStyle = k % 2 ? '#ffc02a' : '#ff5a1f';
-    ctx.beginPath(); ctx.arc(x + Math.sin(k * 2.3 + time * 5) * 9, y - 8 - p * 32, 8 * (1 - p) + 2, 0, 7); ctx.fill();
-  }
-  ctx.globalAlpha = 1; smoke(x, y - 40, .3, 5);
-}
-
-const ZONE_TINT = { R: [120, 210, 110], C: [110, 160, 240], I: [230, 195, 80] };
-const WALLS = [[240, 232, 214], [222, 200, 172], [205, 214, 226], [236, 214, 200]];
-const ROOFS = [[196, 72, 60], [122, 84, 62], [72, 96, 150], [170, 112, 58], [80, 120, 90]];
-
-function drawZone(t, x, y, gx, gy) {
-  const v = t.v, seed = gx * 131 + gy;
-  if (t.b === 'R') {
-    if (t.lvl === 1) {
-      tree(x + 13, y - 3, .8, seed);
-      const w = WALLS[(v * 4) | 0], r = ROOFS[(v * 5) | 0];
-      box(x - 2, y + 2, .5, 9, w); wins(x - 2, y + 2, .5, 9, 0, 9, 2, seed, [80, 110, 150]); roof(x - 2, y + 2, .5, 9, 10, r);
-    } else if (t.lvl === 2) {
-      const w = WALLS[(v * 4) | 0], r = ROOFS[(v * 5) | 0];
-      box(x, y, .68, 20, w); wins(x, y, .68, 20, 0, 10, 2, seed, [80, 110, 150]); roof(x, y, .68, 20, 13, r);
-    } else {
-      const c = [[200, 190, 175], [180, 150, 130], [170, 185, 200]][(v * 3) | 0];
-      box(x, y, .74, 46, c); wins(x, y, .74, 46, 0, 9, 3, seed, [70, 100, 140]);
-      box(x + 4, y - 46, .2, 5, [150, 150, 150]);
-    }
-  } else if (t.b === 'C') {
-    if (t.lvl === 1) {
-      const c = [[230, 220, 200], [220, 190, 160], [200, 220, 230]][(v * 3) | 0];
-      box(x, y, .78, 13, c); wins(x, y, .78, 9, 0, 9, 2, seed, [120, 170, 210]);
-      stripe(x, y, .78, 9, 12, [[220, 60, 60], [40, 150, 90], [60, 110, 210]][(v * 3) | 0]);
-    } else if (t.lvl === 2) {
-      const c = [[110, 150, 200], [150, 160, 175], [90, 170, 175]][(v * 3) | 0];
-      box(x, y, .74, 30, c); wins(x, y, .74, 30, 0, 7.5, 3, seed, [190, 225, 250]);
-    } else {
-      const c = [[90, 130, 190], [120, 135, 160], [70, 150, 160]][(v * 3) | 0];
-      box(x, y, .66, 60, c); wins(x, y, .66, 60, 0, 7.5, 3, seed, [190, 225, 250]);
-      box(x, y - 60, .44, 14, c); wins(x, y - 60, .44, 14, 0, 7, 2, seed + 3, [190, 225, 250]);
-      ctx.strokeStyle = sh([200, 200, 200], 1); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y - 77); ctx.lineTo(x, y - 92); ctx.stroke();
-      if (night || (time % 1.4) < .7) { ctx.fillStyle = '#ff3b3b'; ctx.beginPath(); ctx.arc(x, y - 92, 1.6, 0, 7); ctx.fill(); }
-    }
-  } else if (t.b === 'I') {
-    if (t.lvl === 1) {
-      box(x, y, .8, 10, [160, 120, 90]); roof(x, y, .8, 10, 9, [110, 110, 120]);
-    } else if (t.lvl === 2) {
-      box(x, y, .8, 16, [175, 160, 130]); stripe(x, y, .8, 11, 13, [200, 150, 40]);
-      box(x + 8, y - 16, .14, 18, [150, 80, 70]); smoke(x + 8, y - 36, v);
-    } else {
-      box(x, y, .86, 20, [150, 155, 160]); stripe(x, y, .86, 14, 16, [230, 180, 40]);
-      box(x - 7, y - 20, .14, 24, [160, 90, 70]); box(x + 7, y - 20, .14, 24, [160, 90, 70]);
-      smoke(x - 7, y - 46, v); smoke(x + 7, y - 46, v + .5);
-    }
-  }
-}
-
-function drawService(t, x, y, gx, gy) {
-  const seed = gx * 131 + gy;
-  switch (t.b) {
-    case 'road': break;
-    case 'park': {
-      ctx.fillStyle = sh([200, 190, 150], 1); ctx.beginPath(); ctx.ellipse(x, y, 13, 6.5, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = sh([116, 196, 96], 1); ctx.beginPath(); ctx.ellipse(x, y, 8, 4, 0, 0, 7); ctx.fill();
-      tree(x - 12, y - 3, .9, seed); tree(x + 12, y - 2, .8, seed + 1); tree(x - 2, y + 9, .75, seed + 2);
-      if (night) { ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(x + 4, y - 14, 2, 0, 7); ctx.fill(); }
-      ctx.fillStyle = sh([90, 90, 90], 1); ctx.fillRect(x + 3.5, y - 13, 1, 13);
-      break;
-    }
-    case 'power': {
-      const cx = x - 9, cy = y - 2;
-      ctx.fillStyle = sh([210, 208, 200], 1);
-      ctx.beginPath(); ctx.moveTo(cx - 11, cy); ctx.quadraticCurveTo(cx - 4, cy - 16, cx - 7, cy - 32); ctx.lineTo(cx + 7, cy - 32);
-      ctx.quadraticCurveTo(cx + 4, cy - 16, cx + 11, cy); ctx.ellipse(cx, cy, 11, 4, 0, 0, Math.PI); ctx.fill();
-      ctx.fillStyle = sh([150, 150, 150], 1); ctx.beginPath(); ctx.ellipse(cx, cy - 32, 7, 2.6, 0, 0, 7); ctx.fill();
-      smoke(cx, cy - 34, gx * .1, 5);
-      box(x + 9, y + 4, .42, 14, [140, 145, 155]); stripe(x + 9, y + 4, .42, 10, 12, [240, 200, 40]);
-      box(x + 13, y - 10, .1, 12, [120, 70, 60]);
-      break;
-    }
-    case 'water': {
-      ctx.strokeStyle = sh([120, 120, 130], 1); ctx.lineWidth = 1.6; ctx.beginPath();
-      ctx.moveTo(x - 9, y + 2); ctx.lineTo(x - 6, y - 22); ctx.moveTo(x + 9, y + 2); ctx.lineTo(x + 6, y - 22);
-      ctx.moveTo(x, y + 6); ctx.lineTo(x, y - 22); ctx.moveTo(x - 8, y - 8); ctx.lineTo(x + 8, y - 8); ctx.stroke();
-      ctx.fillStyle = sh([90, 160, 225], .85); ctx.fillRect(x - 11, y - 38, 22, 15);
-      ctx.fillStyle = sh([90, 160, 225], .85); ctx.beginPath(); ctx.ellipse(x, y - 23, 11, 4, 0, 0, Math.PI); ctx.fill();
-      ctx.fillStyle = sh([120, 190, 245], 1.05); ctx.beginPath(); ctx.ellipse(x, y - 38, 11, 4, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = sh([240, 240, 255], 1); ctx.font = 'bold 7px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('H₂O', x, y - 27);
-      break;
-    }
-    case 'police':
-      box(x, y, .72, 16, [70, 105, 200]); stripe(x, y, .72, 10, 12, [240, 240, 250]); wins(x, y, .72, 9, 0, 9, 2, seed, [200, 220, 250]);
-      ctx.fillStyle = (time * 2 % 1) < .5 ? '#ff3030' : '#3060ff'; ctx.fillRect(x - 3, y - 22, 6, 3);
-      break;
-    case 'fire':
-      box(x, y, .76, 16, [205, 60, 50]);
-      ctx.fillStyle = sh([90, 40, 35], 1); faceQuad(x, y + HH * .76, x + HW * .76, y, .15, .85, 0, 10);
-      wins(x, y, .76, 16, 10, 6, 2, seed, [250, 230, 200]);
-      box(x - 9, y - 4, .22, 30, [190, 55, 45]);
-      break;
-    case 'school':
-      box(x, y, .82, 17, [215, 160, 92]); wins(x, y, .82, 17, 0, 8.5, 3, seed, [200, 225, 250]); roof(x, y, .82, 17, 11, [150, 70, 55]);
-      ctx.strokeStyle = sh([90, 90, 90], 1); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 18, y + 4); ctx.lineTo(x + 18, y - 26); ctx.stroke();
-      ctx.fillStyle = '#e84a4a'; ctx.beginPath(); ctx.moveTo(x + 18, y - 26); ctx.lineTo(x + 26 + Math.sin(time * 4) * 1.5, y - 23); ctx.lineTo(x + 18, y - 20); ctx.fill();
-      break;
-    case 'rubble':
-      for (let k = 0; k < 9; k++) { ctx.fillStyle = sh([110 + k * 6, 100 + k * 4, 90], 1); ctx.beginPath();
-        ctx.arc(x + (hsh(seed, k, 1) - .5) * 30, y + (hsh(seed, k, 2) - .5) * 14 - 2, 2 + hsh(seed, k, 3) * 3, 0, 7); ctx.fill(); }
-      break;
-  }
-}
-
-function drawRoad(t, x, y, gx, gy) {
-  const i = gy * N + gx;
-  const c = [gx < N - 1 && map[i + 1].b === 'road', gx > 0 && map[i - 1].b === 'road', gy < N - 1 && map[i + N].b === 'road', gy > 0 && map[i - N].b === 'road'];
-  if (t.water) { poly(diamond(x, y + 3, 1.0), sh([90, 70, 55], 1)); }
-  poly(diamond(x, y, 1.02), sh([78, 80, 88], 1));
-  // edges: +gx = E-S, -gx = W-N, +gy = S-W, -gy = N-E
-  const E = [x + HW, y], Sv = [x, y + HH], Wv = [x - HW, y], Nv = [x, y - HH];
-  const edges = [[E, Sv], [Wv, Nv], [Sv, Wv], [Nv, E]];
-  ctx.lineWidth = 2.5; ctx.strokeStyle = t.water ? sh([150, 110, 70], 1) : sh([170, 170, 165], 1);
-  ctx.beginPath();
-  for (let k = 0; k < 4; k++) if (!c[k]) {
-    const [a, b] = edges[k]; const ix = (x - (a[0] + b[0]) / 2) * .08, iy = (y - (a[1] + b[1]) / 2) * .08;
-    ctx.moveTo(a[0] + ix, a[1] + iy); ctx.lineTo(b[0] + ix, b[1] + iy);
-  }
-  ctx.stroke();
-  if (cam.z > .45) {
-    const mids = [[HW / 2, HH / 2], [-HW / 2, -HH / 2], [-HW / 2, HH / 2], [HW / 2, -HH / 2]];
-    ctx.strokeStyle = sh([235, 205, 90], 1); ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath();
-    for (let k = 0; k < 4; k++) if (c[k]) { ctx.moveTo(x, y); ctx.lineTo(x + mids[k][0], y + mids[k][1]); }
-    ctx.stroke(); ctx.setLineDash([]);
-  }
-  if (night && (gx + gy) % 3 === 0) { ctx.fillStyle = 'rgba(255,220,130,.25)'; ctx.beginPath(); ctx.ellipse(x, y, 12, 6, 0, 0, 7); ctx.fill(); }
-}
-
-function overlayColor(i) {
-  const t = map[i];
-  if (overlay === 'value') { if (t.water) return null; return `hsla(${des[i] * 120},85%,50%,.5)`; }
-  if (overlay === 'pol') { const p = Math.max(0, pol[i]); return p > .3 ? `rgba(200,40,30,${Math.min(.75, p / 10)})` : null; }
-  if (overlay === 'util') {
-    if (!(isZone(t.b) || SERVICES[t.b])) return null;
-    if (t.b === 'power') return 'rgba(255,220,0,.7)';
-    if (!t.pow) return 'rgba(255,40,40,.65)';
-    return t.wat || (isZone(t.b) && t.lvl === 0) ? 'rgba(60,170,255,.55)' : 'rgba(255,200,0,.55)';
-  }
-  if (overlay === 'serv') {
-    const n = covP[i] + covF[i] + covS[i]; if (!n) return null;
-    return `rgba(${covF[i] ? 230 : 60},${covS[i] ? 200 : 90},${covP[i] ? 255 : 80},${.15 + n * .15})`;
-  }
-  return null;
-}
-
-function drawTile(gx, gy) {
-  const i = gy * N + gx, t = map[i], x = (gx - gy) * HW, y = (gx + gy) * HH;
-  if (t.water) {
-    const m = .9 + .08 * Math.sin(time * 1.4 + gx * .7 + gy * .45);
-    poly(diamond(x, y, 1.02), sh([50, 128, 200], m));
-  } else {
-    let g = [98 + t.v * 12, 166 + t.v * 10, 76];
-    if (isZone(t.b) && t.lvl && t.b !== 'R') g = [168, 168, 160];
-    if (t.b === 'park') g = [104, 184, 86];
-    poly(diamond(x, y, 1.02), sh(g, .95 + t.v * .07));
-    if (isZone(t.b) && t.lvl === 0) {
-      poly(diamond(x, y, .84), sh(ZONE_TINT[t.b], .9));
-      if (cam.z > .5) { ctx.strokeStyle = sh(ZONE_TINT[t.b], .6); ctx.lineWidth = 1; ctx.beginPath(); const d = diamond(x, y, .84);
-        ctx.moveTo(d[0], d[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(d[k], d[k + 1]); ctx.closePath(); ctx.stroke(); }
-    }
-  }
-  if (t.b === 'road') drawRoad(t, x, y, gx, gy);
-  if (overlay) { const oc = overlayColor(i); if (oc) poly(diamond(x, y, 1), oc); }
-  if (t.tree && !t.b) { const s = gx * 131 + gy; tree(x - 10, y - 1, .9, s); tree(x + 9, y + 1, .8, s + 1); tree(x, y + 6, 1, s + 2); }
-  if (isZone(t.b)) drawZone(t, x, y, gx, gy); else if (t.b) drawService(t, x, y, gx, gy);
-  if (t.fire) flames(x, y);
-  if (cam.z > .45 && (isZone(t.b) || (SERVICES[t.b] && t.b !== 'power')) && (time % 1.2) < .75) {
-    const icon = !t.pow ? '⚡' : isZone(t.b) && !near[i] ? '🛣️' : '';
-    if (icon) {
-      const top = isZone(t.b) ? [14, 24, 34, 60][t.lvl] : 30;
-      ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(200,30,30,.85)'; ctx.beginPath(); ctx.arc(x, y - top - 5, 8, 0, 7); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(icon, x, y - top);
-    }
-  }
-}
-
-function drawCar(c) {
-  const ax = c.a % N, ay = (c.a / N) | 0, bx = c.b % N, by = (c.b / N) | 0;
-  const gx = ax + (bx - ax) * c.p, gy = ay + (by - ay) * c.p;
-  let x = (gx - gy) * HW, y = (gx + gy) * HH;
-  const dx = (bx - ax - (by - ay)) * HW, dy = (bx - ax + by - ay) * HH, len = Math.hypot(dx, dy) || 1;
-  x += -dy / len * 4.5; y += dx / len * 4.5 * .5 + 0;
-  if (map[c.a].water || map[c.b].water) y -= 0;
-  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y + 1, 5, 2.4, 0, 0, 7); ctx.fill();
-  box(x, y, .13, 4, c.c);
-  if (night) { ctx.fillStyle = '#fff2b0'; ctx.beginPath(); ctx.arc(x + dx / len * 4, y + dy / len * 4 - 2, 1.3, 0, 7); ctx.fill(); }
-}
-
-// floating "+$" text over the map
-let floaters = [], moveIns = 0;
-const MOVE_IN_FEE = 5; // dollars per new resident
-function floatText(i, text, color) { if (floaters.length < 40) floaters.push({ i, text, color, t: 0 }); }
-function drawFloaters(dt) {
-  if (!floaters.length) return;
-  ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
-  floaters = floaters.filter(f => {
-    f.t += dt; if (f.t > 1.6) return false;
-    const gx = f.i % N, gy = (f.i / N) | 0, x = (gx - gy) * HW, y = (gx + gy) * HH - 30 - f.t * 28;
-    ctx.globalAlpha = Math.min(1, (1.6 - f.t) * 2);
-    ctx.strokeText(f.text, x, y); ctx.fillStyle = f.color; ctx.fillText(f.text, x, y);
-    return true;
-  });
-  ctx.globalAlpha = 1;
-}
-function moneyPop(text, good) {
-  const el = document.createElement('div'); el.className = 'mpop ' + (good ? 'pos' : 'neg'); el.textContent = text;
-  const r = $('money').getBoundingClientRect(); el.style.left = r.left + 'px'; el.style.top = (r.bottom + 4) + 'px';
-  document.body.appendChild(el); setTimeout(() => el.remove(), 3000);
-}
-let hover = -1;
-function draw() {
-  const cyc = ((day + acc / DAY_SEC) / 24) % 1;
-  const f = dayCycle ? clamp(.5 + Math.cos(cyc * Math.PI * 2) * .95, 0, 1) : 1;
-  L = .4 + .6 * f; NT = 1 - f; night = f < .35;
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const sky = [120 * f + 14 * (1 - f), 178 * f + 20 * (1 - f), 212 * f + 44 * (1 - f)].map(v => v | 0);
-  ctx.fillStyle = `rgb(${sky})`; ctx.fillRect(0, 0, W, H);
-  const z = cam.z;
-  ctx.setTransform(DPR * z, 0, 0, DPR * z, DPR * (W / 2 - cam.x * z), DPR * (H / 2 - cam.y * z));
-  // the ground slab under the map
-  const D = 22, lW = [-(N - 1) * HW - HW, (N - 1) * HH], bS = [0, (2 * N - 2) * HH + HH], rE = [(N - 1) * HW + HW, (N - 1) * HH];
-  poly([lW[0], lW[1], bS[0], bS[1], bS[0], bS[1] + D, lW[0], lW[1] + D], sh([120, 86, 56], .8));
-  poly([bS[0], bS[1], rE[0], rE[1], rE[0], rE[1] + D, bS[0], bS[1] + D], sh([140, 100, 64], .95));
-  const vx0 = cam.x - W / 2 / z - TW, vx1 = cam.x + W / 2 / z + TW, vy0 = cam.y - H / 2 / z - TH, vy1 = cam.y + H / 2 / z + 110;
-  const buckets = new Map();
-  for (const c of cars) {
-    const ax = c.a % N, ay = (c.a / N) | 0, bx = c.b % N, by = (c.b / N) | 0;
-    const s = Math.round(ax + ay + (bx + by - ax - ay) * c.p);
-    if (!buckets.has(s)) buckets.set(s, []); buckets.get(s).push(c);
-  }
-  for (let s = 0; s <= 2 * N - 2; s++) {
-    const y = s * HH; if (y < vy0 || y > vy1) continue;
-    for (let gx = Math.max(0, s - N + 1); gx <= Math.min(N - 1, s); gx++) {
-      const gy = s - gx, x = (gx - gy) * HW;
-      if (x < vx0 || x > vx1) continue;
-      drawTile(gx, gy);
-    }
-    const bc = buckets.get(s); if (bc) bc.forEach(drawCar);
-  }
-  // hover preview
-  if (hover >= 0 && tool !== 'pan') {
-    const gx = hover % N, gy = (hover / N) | 0, x = (gx - gy) * HW, y = (gx + gy) * HH;
-    const R = TOOL[tool].radius;
-    if (R) {
-      ctx.fillStyle = 'rgba(255,255,255,.12)';
-      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-        if (dx * dx + dy * dy > R * R) continue; const xx = gx + dx, yy = gy + dy; if (xx < 0 || yy < 0 || xx >= N || yy >= N) continue;
-        const d = diamond((xx - yy) * HW, (xx + yy) * HH, 1); ctx.beginPath(); ctx.moveTo(d[0], d[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(d[k], d[k + 1]); ctx.fill();
-      }
-    }
-    const ok = canPlace(hover);
-    const d = diamond(x, y, 1);
-    ctx.strokeStyle = ok ? 'rgba(255,255,255,.95)' : 'rgba(255,70,70,.95)'; ctx.lineWidth = 2 / z;
-    ctx.fillStyle = ok ? 'rgba(255,255,255,.18)' : 'rgba(255,60,60,.2)';
-    ctx.beginPath(); ctx.moveTo(d[0], d[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(d[k], d[k + 1]); ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
-  drawFloaters(frameDt);
-  if (sel >= 0 && tool === 'inspect') {
-    const gx = sel % N, gy = (sel / N) | 0, d = diamond((gx - gy) * HW, (gx + gy) * HH, 1);
-    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.moveTo(d[0], d[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(d[k], d[k + 1]); ctx.closePath(); ctx.stroke();
-  }
-}
-function canPlace(i) {
-  const t = map[i];
-  if (tool === 'inspect') return true;
-  if (tool === 'bulldoze') return !!(t.b || t.tree);
-  if (tool === 'tree') return !t.water && !t.b && !t.tree;
-  if (t.b) return false;
-  if (t.water && tool !== 'road') return false;
-  return money >= (tool === 'road' && t.water ? 50 : TOOL[tool].cost);
-}
-
-// ---------- camera & input ----------
-function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
-  cv.width = W * DPR | 0; cv.height = H * DPR | 0; cv.style.width = W + 'px'; cv.style.height = H + 'px';
-}
-function s2w(sx, sy) { return { x: (sx - W / 2) / cam.z + cam.x, y: (sy - H / 2) / cam.z + cam.y }; }
-function pick(sx, sy) {
-  const w = s2w(sx, sy);
-  const gx = Math.round((w.x / HW + w.y / HH) / 2), gy = Math.round((w.y / HH - w.x / HW) / 2);
-  return gx >= 0 && gy >= 0 && gx < N && gy < N ? gy * N + gx : -1;
-}
-function clampCam() { cam.x = clamp(cam.x, -N * HW, N * HW); cam.y = clamp(cam.y, 0, N * TH); }
-function zoomAt(sx, sy, nz) {
-  nz = clamp(nz, .3, 2.6); const a = s2w(sx, sy); cam.z = nz; const b = s2w(sx, sy);
-  cam.x += a.x - b.x; cam.y += a.y - b.y; clampCam();
-}
-const pointers = new Map(); let drag = null;
-cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('pointerdown', e => {
-  cv.setPointerCapture(e.pointerId);
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 2) {
-    const [p1, p2] = [...pointers.values()];
-    drag = { mode: 'pinch', d: Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, z: cam.z, mx: (p1.x + p2.x) / 2, my: (p1.y + p2.y) / 2 };
-    return;
-  }
-  if (pointers.size > 2) return;
-  if (e.button === 1 || e.button === 2 || tool === 'pan') { drag = { mode: 'pan', x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; return; }
-  const tile = pick(e.clientX, e.clientY);
-  if (e.pointerType === 'touch') { drag = { mode: 'pending', x: e.clientX, y: e.clientY, tile, cx: cam.x, cy: cam.y }; return; }
-  startPaint(tile);
-});
-function startPaint(tile) {
-  drag = { mode: 'paint', last: tile };
-  applyTool(tile, false);
-}
-cv.addEventListener('pointermove', e => {
-  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (e.pointerType !== 'touch') hover = pick(e.clientX, e.clientY);
-  if (!drag) return;
-  if (drag.mode === 'pinch' && pointers.size >= 2) {
-    const [p1, p2] = [...pointers.values()];
-    const d = Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
-    cam.x -= (mx - drag.mx) / cam.z; cam.y -= (my - drag.my) / cam.z; drag.mx = mx; drag.my = my;
-    zoomAt(mx, my, drag.z * d / drag.d); return;
-  }
-  if (drag.mode === 'pan') { cam.x = drag.cx - (e.clientX - drag.x) / cam.z; cam.y = drag.cy - (e.clientY - drag.y) / cam.z; clampCam(); return; }
-  if (drag.mode === 'pending') {
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10) {
-      if (TOOL[tool].drag) { const t0 = drag.tile; startPaint(t0); }
-      else drag = { mode: 'pan', x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y };
-    } else return;
-  }
-  if (drag.mode === 'paint' && TOOL[tool].drag) {
-    const tile = pick(e.clientX, e.clientY);
-    if (tile >= 0 && tile !== drag.last) {
-      if (drag.last >= 0) line(drag.last, tile, i => { if (i !== drag.last) applyTool(i, true); });
-      else applyTool(tile, true);
-      drag.last = tile;
-    }
-  }
-});
-function endPointer(e) {
-  pointers.delete(e.pointerId);
-  if (drag && drag.mode === 'pending' && e.type === 'pointerup') applyTool(drag.tile, false);
-  if (pointers.size === 0) drag = null;
-  else if (drag && drag.mode === 'pinch') drag = null;
-}
-cv.addEventListener('pointerup', endPointer);
-cv.addEventListener('pointercancel', endPointer);
-cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') hover = -1; });
-cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, cam.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12)); }, { passive: false });
-const keys = new Set();
-addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
-  keys.add(e.key.toLowerCase());
-  if (!playing) return;
-  if (e.key === ' ') { e.preventDefault(); setSpeed(speed ? 0 : 1); }
-  const n = '1234567890'.indexOf(e.key); if (n >= 0 && TOOLS[n]) setTool(TOOLS[n].id);
-  if (e.key.toLowerCase() === 'b') setTool('bulldoze');
-  if (e.key === 'Escape') { setTool('inspect'); sel = -1; renderInfo(); }
-  if (e.key === '+' || e.key === '=') zoomAt(W / 2, H / 2, cam.z * 1.15);
-  if (e.key === '-') zoomAt(W / 2, H / 2, cam.z / 1.15);
-});
-addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-addEventListener('blur', () => keys.clear());
-function keyPan(dt) {
-  const v = 650 * dt / cam.z;
-  if (keys.has('a') || keys.has('arrowleft')) cam.x -= v;
-  if (keys.has('d') || keys.has('arrowright')) cam.x += v;
-  if (keys.has('w') || keys.has('arrowup')) cam.y -= v;
-  if (keys.has('s') || keys.has('arrowdown')) cam.y += v;
-  clampCam();
-}
-
-// ---------- UI ----------
-function buildToolbar() {
-  const bar = $('tools'); bar.innerHTML = '';
-  TOOLS.forEach((t, k) => {
-    const b = document.createElement('button'); b.className = 'tool'; b.dataset.id = t.id;
-    b.title = `${t.name}${k < 10 ? ` (key ${(k + 1) % 10})` : ''}`;
-    b.innerHTML = `<span class="ic">${t.icon}</span><span class="nm">${t.name}</span><span class="ct">${t.cost ? '$' + fmt(t.cost) : '&nbsp;'}</span>`;
-    b.onclick = () => setTool(t.id);
-    bar.appendChild(b);
-  });
-}
-function setTool(id) {
-  tool = id;
-  document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.id === id));
-  const T = TOOL[id];
-  $('tip').innerHTML = `<b>${T.icon} ${T.name}</b>${T.cost ? ' · $' + fmt(T.cost) : ''} — ${T.tip}`;
-  cv.style.cursor = id === 'pan' ? 'grab' : 'crosshair';
-  if (id !== 'inspect') { sel = -1; renderInfo(); }
-}
-function setSpeed(s) { speed = s; document.querySelectorAll('#speeds button').forEach(b => b.classList.toggle('on', +b.dataset.s === s)); }
-function setBar(el, d) {
-  const h = Math.abs(d) * 50;
-  el.style.height = h + '%'; el.style.top = d >= 0 ? (50 - h) + '%' : '50%';
-  el.style.background = d >= 0 ? '#5fdc79' : '#ff6b6b';
-}
-function updateUI() {
-  $('cityName').textContent = cityName;
-  $('cityTitle').textContent = MILESTONES[msIdx][1];
-  $('money').textContent = '$' + fmt(money); $('money').className = money < 0 ? 'neg' : '';
-  const flow = Math.round((S.pop * 4 + (S.cj + S.ij) * 3) * tax / 100) - Math.round(S.roads * .3 + S.upkeep);
-  $('flow').textContent = `${flow >= 0 ? '+' : '−'}$${fmt(Math.abs(flow))}/mo`; $('flow').className = flow >= 0 ? 'pos' : 'neg';
-  $('pop').textContent = fmt(S.pop);
-  $('happy').textContent = Math.round(S.happy) + '%';
-  $('jobs').textContent = fmt(S.cj + S.ij);
-  $('powerS').textContent = `${fmt(S.pUse)}/${fmt(S.pSup)}`; $('powerS').className = S.noPow ? 'neg' : '';
-  $('waterS').textContent = `${fmt(S.wUse)}/${fmt(S.wSup)}`; $('waterS').className = S.noWat ? 'neg' : '';
-  $('date').textContent = `${MONTHS[Math.floor(day / 30) % 12]} ${day % 30 + 1}, Year ${Math.floor(day / 360) + 1}`;
-  $('tax').textContent = tax + '%';
-  setBar($('dR'), S.demR); setBar($('dC'), S.demC); setBar($('dI'), S.demI);
-}
-function renderInfo() {
-  const box = $('info');
-  if (sel < 0) { box.hidden = true; return; }
-  const t = map[sel], gx = sel % N, gy = (sel / N) | 0;
-  let title = t.water && !t.b ? 'Water' : t.tree && !t.b ? 'Forest' : NAMES[t.b];
-  if (isZone(t.b)) title = `${LVNAMES[t.b][t.lvl]} (${NAMES[t.b]})`;
-  if (t.b === 'road' && t.water) title = 'Bridge';
-  const rows = [];
-  const yes = v => v ? '✅' : '❌';
-  if (t.b === 'R') rows.push(['Residents', RES[t.lvl]]);
-  if (t.b === 'C') rows.push(['Jobs', CJOB[t.lvl]]);
-  if (t.b === 'I') rows.push(['Jobs', IJOB[t.lvl]]);
-  if (isZone(t.b)) {
-    rows.push(['Road nearby', yes(near[sel])], ['Power', yes(t.pow)], ['Water', yes(t.wat)]);
-    const cap = levelCap(t, sel);
-    rows.push(['Can grow to', `level ${cap}`]);
-  } else if (SERVICES[t.b]) {
-    if (t.b === 'power') rows.push(['Makes', POWER_CAP + ' power']); else rows.push(['Power', yes(t.pow)]);
-    if (t.b === 'water') rows.push(['Makes', WATER_CAP + ' water']);
-    rows.push(['Upkeep', '$' + UPKEEP[t.b] + '/mo']);
-  }
-  if (!t.water) rows.push(['Land value', Math.round(des[sel] * 100) + '%'], ['Pollution', Math.max(0, pol[sel]).toFixed(1)]);
-  rows.push(['Police / Fire / School', `${covP[sel] ? '🚓' : '·'} ${covF[sel] ? '🚒' : '·'} ${covS[sel] ? '🏫' : '·'}`]);
-  if (t.fire) rows.push(['Status', '🔥 On fire!']);
-  box.innerHTML = `<button class="x" id="infoX">✕</button><h3>${title}</h3>` + rows.map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('') +
-    `<div class="row"><span>Tile</span><b>${gx}, ${gy}</b></div>`;
-  box.hidden = false;
-  $('infoX').onclick = () => { sel = -1; renderInfo(); };
-}
-function toast(msg, kind = '') {
-  const el = document.createElement('div'); el.className = 'toast ' + kind; el.textContent = msg;
-  const box = $('toasts'); box.appendChild(el); while (box.children.length > 3) box.firstChild.remove();
-  setTimeout(() => el.remove(), 4500);
-}
-let AC = null;
-function beep(f = 440, d = .06, type = 'square', v = .04) {
-  if (!sound) return;
-  try {
-    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-    const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(v, AC.currentTime); g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + d);
-    o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + d + .02);
-  } catch (e) { }
-}
-
-document.querySelectorAll('#speeds button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s));
-$('taxUp').onclick = () => { tax = Math.min(20, tax + 1); recompute(); updateUI(); };
-$('taxDn').onclick = () => { tax = Math.max(0, tax - 1); recompute(); updateUI(); };
-$('overlay').onchange = e => { overlay = e.target.value; e.target.blur(); };
-$('dayBtn').onclick = () => { dayCycle = !dayCycle; $('dayBtn').classList.toggle('on', !dayCycle); toast(dayCycle ? '🌗 Day and night on' : '☀️ Always daytime'); };
-$('sndBtn').onclick = () => { sound = !sound; $('sndBtn').textContent = sound ? '🔊' : '🔇'; };
-$('menuBtn').onclick = () => { $('menu').hidden = false; };
-$('mClose').onclick = () => { $('menu').hidden = true; };
-$('mSave').onclick = () => { save(); toast('💾 City saved!', 'good'); $('menu').hidden = true; };
-$('mHelp').onclick = () => { $('menu').hidden = true; $('help').hidden = false; };
-$('mNew').onclick = () => { if (confirm('Start a new city? Your current city will be replaced.')) { $('menu').hidden = true; playing = false; showStart(); } };
-$('hClose').onclick = () => { $('help').hidden = true; };
-$('sHelp').onclick = () => { $('help').hidden = false; };
-
-// ---------- save / load ----------
-function save() {
-  if (!playing) return;
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ v: 1, cityName, money, day, tax, msIdx, cam,
-      tiles: map.map(t => [t.water ? 1 : 0, t.tree ? 1 : 0, TYPES.indexOf(t.b), t.lvl, Math.round(t.v * 100), t.fire]) }));
-  } catch (e) { }
-}
-function loadSave() { try { const d = JSON.parse(localStorage.getItem(KEY)); return d && d.v === 1 && d.tiles.length === N * N ? d : null; } catch (e) { return null; } }
-function startFrom(d) {
-  cityName = d.cityName; money = d.money; day = d.day; tax = d.tax; msIdx = d.msIdx || 0;
-  map = d.tiles.map(a => Object.assign(newTile(a[4] / 100), { water: !!a[0], tree: !!a[1], b: TYPES[a[2]] || '', lvl: a[3], fire: a[5] || 0 }));
-  if (d.cam) Object.assign(cam, d.cam);
-  begin();
-}
-function startNew() {
-  cityName = ($('nameIn').value.trim() || 'New Immaniville').slice(0, 24);
-  money = 25000; day = 0; tax = 9; msIdx = 0; acc = 0; lastTipKey = ''; moveIns = 0; floaters = [];
-  genMap((Math.random() * 1e9) | 0);
-  cam.x = 0; cam.y = (N - 1) * HH; cam.z = Math.min(1.1, Math.max(.6, W / 1400));
-  begin();
-  toast(`🏗️ Welcome to ${cityName}! Draw a road 🛣️, zone Homes 🏠 next to it, then build a ⚡ Power Plant.`);
-  save();
-}
-function begin() {
-  cars = []; sel = -1; playing = true; $('start').hidden = true;
-  recompute(); updateUI(); setSpeed(1); setTool('road'); renderInfo();
-}
-function showStart() {
-  const d = loadSave(); $('start').hidden = false;
-  if (d) { $('contBtn').hidden = false; $('contBtn').textContent = `▶ Continue ${d.cityName}`; $('contBtn').onclick = () => startFrom(d); }
-  else $('contBtn').hidden = true;
-}
-$('newBtn').onclick = () => { const d = loadSave(); if (d && !confirm(`Start over? "${d.cityName}" will be replaced.`)) return; startNew(); };
-$('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
-addEventListener('pagehide', save);
-window.__immaniSave = save; // lets the ImmaniVerse Save button capture the city right now
-
-// ---------- main loop ----------
-let last = performance.now(), frameDt = 0;
-function frame(now) {
-  const dt = Math.min(.1, (now - last) / 1000); last = now; time += dt; frameDt = dt;
-  if (playing && speed > 0) {
-    acc += dt * SPEEDS[speed];
-    let n = 0; while (acc >= DAY_SEC && n++ < 20) { acc -= DAY_SEC; simDay(); }
-    if (acc > DAY_SEC) acc = 0;
-  }
-  if (playing) { keyPan(dt); updateCars(dt); }
-  draw();
-  requestAnimationFrame(frame);
-}
-addEventListener('resize', resize);
-resize(); buildToolbar(); genMap(12345); recompute(); cam.z = .7;
-showStart();
-requestAnimationFrame(frame);
-</script>
+<script src="js/core.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/input.js"></script>
+<script src="features/world.js"></script>
+<script src="features/land.js"></script>
+<script src="features/photo.js"></script>
+<script src="features/disasters.js"></script>
+<script src="features/events.js"></script>
+<script src="features/weather.js"></script>
+<script src="features/landmarks.js"></script>
+<script src="features/wealth.js"></script>
+<script src="features/achievements.js"></script>
+<script src="features/traffic.js"></script>
+<script src="features/transit.js"></script>
+<script src="features/citizens.js"></script>
+<script src="features/policies.js"></script>
+<script src="features/budget.js"></script>
+<script src="features/trade.js"></script>
+<script src="features/scenarios.js"></script>
+<script src="features/sounds.js"></script>
+<script src="features/view3d.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>

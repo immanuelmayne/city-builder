@@ -1,0 +1,696 @@
+// 3D mode: 🧊 top-bar button or the V key. Draws the city as real 3D shapes with WebGL that you can spin, tilt and zoom.
+// You can still build: tap/click uses the current tool, drag paints with road/zone/bulldoze tools.
+// Controls: drag (with Inspect or ✋, or Shift+drag) spins, right-drag or two fingers move, wheel or pinch zooms,
+// two-finger twist spins, Q/E spin, R/F tilt, WASD move. The 3D picture is copied onto the normal game canvas,
+// so coins, "+$" numbers, weather and postcards keep working.
+// API: G.view3d = { active, enter, exit, toggle, buildMesh, cam }
+(() => {
+'use strict';
+const V = G.view3d = { active: false };
+const PX = 1 / 34;                 // 2D pixels -> 3D units (1 tile = 1 unit)
+const ELU = () => G.EL * PX;       // one elevation step
+const cam = V.cam = { tx: 24, tz: 24, yaw: Math.PI / 4, pitch: .62, dist: 22, spin: false };
+// walking as a person: position, which way you face, and the on-screen joystick
+const walk = V.walk = { on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, jx: 0, jy: 0 };
+const EYE = .09; // eye height (a house is about .3 tall)
+
+// ---------- mesh builder ----------
+// vertex: position(3) normal(3) colour(3) uv(3: u, v, kind 0 plain / 1 windows / 2 water)
+const mk = () => ({ buf: new Float32Array(1 << 16), n: 0 });
+let B = mk();
+function ensure(k) { if (B.n + k > B.buf.length) { const b = new Float32Array(Math.max(B.buf.length * 2, B.n + k)); b.set(B.buf.subarray(0, B.n)); B.buf = b; } }
+function v(x, y, z, nx, ny, nz, c, u, w, k) { const b = B.buf; let n = B.n; b[n++] = x; b[n++] = y; b[n++] = z; b[n++] = nx; b[n++] = ny; b[n++] = nz; b[n++] = c[0]; b[n++] = c[1]; b[n++] = c[2]; b[n++] = u; b[n++] = w; b[n++] = k; B.n = n; }
+const C = (c, m = 1) => [Math.min(1, c[0] / 255 * m), Math.min(1, c[1] / 255 * m), Math.min(1, c[2] / 255 * m)];
+// a flat triangle; the normal is turned to face away from `ctr` (the middle of the shape)
+function tri(a, b, c, col, ctr, k = 0) {
+  ensure(36);
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+  let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+  const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+  if (ctr) { const mx = (a[0] + b[0] + c[0]) / 3 - ctr[0], my = (a[1] + b[1] + c[1]) / 3 - ctr[1], mz = (a[2] + b[2] + c[2]) / 3 - ctr[2]; if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; } }
+  v(a[0], a[1], a[2], nx, ny, nz, col, 0, 0, k); v(b[0], b[1], b[2], nx, ny, nz, col, 0, 0, k); v(c[0], c[1], c[2], nx, ny, nz, col, 0, 0, k);
+}
+const quad = (a, b, c, d, col, ctr, k) => { tri(a, b, c, col, ctr, k); tri(a, c, d, col, ctr, k); };
+// flat horizontal rectangle
+function flat(x0, z0, x1, z1, y, col, k = 0) {
+  ensure(72);
+  v(x0, y, z0, 0, 1, 0, col, 0, 0, k); v(x1, y, z0, 0, 1, 0, col, 0, 0, k); v(x1, y, z1, 0, 1, 0, col, 0, 0, k);
+  v(x0, y, z0, 0, 1, 0, col, 0, 0, k); v(x1, y, z1, 0, 1, 0, col, 0, 0, k); v(x0, y, z1, 0, 1, 0, col, 0, 0, k);
+}
+// vertical wall from (ax,az) to (bx,bz); u runs along it and v up it (for windows)
+function wall(ax, az, bx, bz, y0, y1, nx, nz, col, k = 0) {
+  ensure(72);
+  const L = Math.hypot(bx - ax, bz - az), h = y1 - y0;
+  v(ax, y0, az, nx, 0, nz, col, 0, 0, k); v(bx, y0, bz, nx, 0, nz, col, L, 0, k); v(bx, y1, bz, nx, 0, nz, col, L, h, k);
+  v(ax, y0, az, nx, 0, nz, col, 0, 0, k); v(bx, y1, bz, nx, 0, nz, col, L, h, k); v(ax, y1, az, nx, 0, nz, col, 0, h, k);
+}
+// a box centred on (cx, cz): w along x, d along z, from y0 up by h
+function box(cx, cz, w, d, y0, h, c, win = false) {
+  const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, y1 = y0 + h, col = C(c), k = win && h > .22 ? 1 : 0;
+  flat(x0, z0, x1, z1, y1, col);
+  wall(x0, z0, x1, z0, y0, y1, 0, -1, col, k); wall(x1, z1, x0, z1, y0, y1, 0, 1, col, k);
+  wall(x0, z1, x0, z0, y0, y1, -1, 0, col, k); wall(x1, z0, x1, z1, y0, y1, 1, 0, col, k);
+  return y1;
+}
+function gable(cx, cz, w, d, y, rh, c) { // pointed roof, ridge along the longer side
+  const col = C(c), ctr = [cx, y, cz], hw = w / 2, hd = d / 2;
+  if (w >= d) {
+    const A = [cx - hw, y, cz - hd], Bp = [cx + hw, y, cz - hd], Cp = [cx + hw, y, cz + hd], D = [cx - hw, y, cz + hd], R0 = [cx - hw, y + rh, cz], R1 = [cx + hw, y + rh, cz];
+    quad(A, Bp, R1, R0, col, ctr); quad(D, Cp, R1, R0, col, ctr); tri(A, D, R0, col, ctr); tri(Bp, Cp, R1, col, ctr);
+  } else {
+    const A = [cx - hw, y, cz - hd], Bp = [cx - hw, y, cz + hd], Cp = [cx + hw, y, cz + hd], D = [cx + hw, y, cz - hd], R0 = [cx, y + rh, cz - hd], R1 = [cx, y + rh, cz + hd];
+    quad(A, Bp, R1, R0, col, ctr); quad(D, Cp, R1, R0, col, ctr); tri(A, D, R0, col, ctr); tri(Bp, Cp, R1, col, ctr);
+  }
+  return y + rh;
+}
+function cyl(cx, cz, y0, r, h, c, seg = 10, rTop = r, cap = true, win = false) {
+  const col = C(c), ctr = [cx, y0 + h / 2, cz], y1 = y0 + h;
+  for (let s = 0; s < seg; s++) {
+    const a0 = s / seg * Math.PI * 2, a1 = (s + 1) / seg * Math.PI * 2;
+    const p0 = [cx + Math.cos(a0) * r, y0, cz + Math.sin(a0) * r], p1 = [cx + Math.cos(a1) * r, y0, cz + Math.sin(a1) * r];
+    const q0 = [cx + Math.cos(a0) * rTop, y1, cz + Math.sin(a0) * rTop], q1 = [cx + Math.cos(a1) * rTop, y1, cz + Math.sin(a1) * rTop];
+    if (rTop > 0) quad(p0, p1, q1, q0, col, ctr, win ? 1 : 0); else tri(p0, p1, q0, col, ctr);
+    if (cap && rTop > 0) tri([cx, y1, cz], q0, q1, col, [cx, y0, cz]);
+  }
+  return y1;
+}
+function tree(x, z, y, s, seed, tint) {
+  let g = tint || (G.hsh(seed, 1, 2) < .5 ? [52, 128, 58] : [70, 145, 60]);
+  g = G.filter('treeColor', g, seed);
+  box(x, z, .05 * s, .05 * s, y, .1 * s, [110, 75, 45]);
+  cyl(x, z, y + .08 * s, .17 * s, .42 * s, g, 6, 0, false);
+}
+
+// ---------- the city ----------
+const ZT = G.ZONE_TINT || { R: [120, 210, 110], C: [110, 160, 240], I: [230, 195, 80] };
+const WALLS = [[240, 232, 214], [222, 200, 172], [205, 214, 226], [236, 214, 200]];
+const ROOFS = [[196, 72, 60], [122, 84, 62], [72, 96, 150], [170, 112, 58], [80, 120, 90]];
+const pick = (arr, v) => arr[Math.min(arr.length - 1, (v * arr.length) | 0)];
+let hTop = new Float32Array(0); // top of whatever is on each tile (for picking)
+const groundY = i => { const t = G.map[i]; return t.h * ELU() - (t.water ? .08 : 0); };
+
+function zone(t, i, x, z, y) {
+  const v = t.v, L = t.lvl;
+  if (G.isMansion && G.isMansion(t)) {
+    const top = box(x, z - .05, .74, .56, y, 17 * PX, [238, 228, 210], true);
+    flat(x - .35, z + .28, x - .05, z + .44, y + .01, C([90, 190, 235]), 2);
+    return gable(x, z - .05, .82, .64, top, 12 * PX, [70, 70, 110]);
+  }
+  if (G.isTech && G.isTech(t)) {
+    const top = box(x, z, .8, .8, y, (L >= 3 ? 44 : 22) * PX, [150, 205, 230], true);
+    return box(x, z, .3, .3, top, .08, [230, 240, 250]);
+  }
+  if (t.b === 'R') {
+    if (L === 1) { tree(x + .3, z - .3, y, .8, i); const top = box(x - .05, z + .05, .5, .5, y, 9 * PX, pick(WALLS, v), true); return gable(x - .05, z + .05, .58, .56, top, 10 * PX, pick(ROOFS, v)); }
+    if (L === 2) { const top = box(x, z, .68, .68, y, 20 * PX, pick(WALLS, v), true); return gable(x, z, .76, .74, top, 13 * PX, pick(ROOFS, v)); }
+    if (L >= 3) { const top = box(x, z, .74, .74, y, 46 * PX, pick([[200, 190, 175], [180, 150, 130], [170, 185, 200]], v), true); return box(x + .15, z, .2, .2, top, 5 * PX, [150, 150, 150]); }
+  } else if (t.b === 'C') {
+    if (L === 1) { const c = pick([[230, 220, 200], [220, 190, 160], [200, 220, 230]], v); box(x, z, .78, .78, y, 13 * PX, c, true); return box(x, z, .8, .8, y + 9 * PX, 3 * PX, pick([[220, 60, 60], [40, 150, 90], [60, 110, 210]], v)) + 1 * PX; }
+    if (L === 2) return box(x, z, .74, .74, y, 30 * PX, pick([[110, 150, 200], [150, 160, 175], [90, 170, 175]], v), true);
+    if (L >= 3) {
+      const c = pick([[90, 130, 190], [120, 135, 160], [70, 150, 160]], v);
+      let top = box(x, z, .66, .66, y, 60 * PX, c, true); top = box(x, z, .44, .44, top, 14 * PX, c, true);
+      box(x, z, .03, .03, top, 15 * PX, [200, 200, 200]); return box(x, z, .07, .07, top + 15 * PX, .06, [255, 60, 60]);
+    }
+  } else if (t.b === 'I') {
+    if (L === 1) { const top = box(x, z, .8, .8, y, 10 * PX, [160, 120, 90]); return gable(x, z, .86, .86, top, 9 * PX, [110, 110, 120]); }
+    if (L === 2) { const top = box(x, z, .8, .8, y, 16 * PX, [175, 160, 130]); box(x, z, .82, .82, y + 11 * PX, 2 * PX, [200, 150, 40]); box(x + .25, z - .25, .14, .14, top, 18 * PX, [150, 80, 70]); return top; }
+    if (L >= 3) { const top = box(x, z, .86, .86, y, 20 * PX, [150, 155, 160]); box(x, z, .88, .88, y + 14 * PX, 2 * PX, [230, 180, 40]); box(x - .22, z - .22, .14, .14, top, 24 * PX, [160, 90, 70]); box(x + .22, z + .22, .14, .14, top, 24 * PX, [160, 90, 70]); return top + 24 * PX; }
+  }
+  // empty zone: a tinted square
+  flat(x - .42, z - .42, x + .42, z + .42, y + .004, C(ZT[t.b] || [200, 200, 200], .9));
+  return y;
+}
+
+// buildings (x, z = middle of the footprint, s = size in tiles)
+function ferrisCabins(x, z, y) { // drawn every frame so the wheel turns
+  const R = .78, hub = y + R + .25, rot = G.time * .25, cols = [[240, 70, 70], [250, 160, 40], [250, 220, 60], [80, 200, 90], [70, 150, 240], [160, 90, 220]];
+  for (let k = 0; k < 14; k++) { const a = rot + k / 14 * Math.PI * 2; box(x + Math.cos(a) * R, z, .12, .3, hub + Math.sin(a) * R - .06, .12, cols[k % 6]); }
+}
+const ART = {
+  park(t, x, z, y, s, i) { flat(x - .32, z - .32, x + .32, z + .32, y + .004, C([200, 190, 150])); flat(x - .2, z - .2, x + .2, z + .2, y + .008, C([116, 196, 96]));
+    tree(x - .3, z + .25, y, .9, i); tree(x + .3, z - .2, y, .8, i + 1); tree(x + .25, z + .3, y, .75, i + 2); return y + .4; },
+  power(t, x, z, y) { cyl(x - .2, z - .15, y, .28, 32 * PX, [210, 208, 200], 12, .18, false); box(x + .25, z + .2, .38, .38, y, 14 * PX, [140, 145, 155]); box(x + .38, z + .05, .08, .08, y, 26 * PX, [120, 70, 60]); return y + 32 * PX; },
+  water(t, x, z, y) { for (const [a, b] of [[-.22, -.22], [.22, -.22], [-.22, .22], [.22, .22]]) box(x + a, z + b, .04, .04, y, 24 * PX, [120, 120, 130]);
+    return cyl(x, z, y + 24 * PX, .32, 15 * PX, [100, 165, 225], 12); },
+  police(t, x, z, y) { const top = box(x, z, .72, .72, y, 16 * PX, [70, 105, 200], true); box(x, z, .74, .74, y + 10 * PX, 2 * PX, [240, 240, 250]); return box(x, z, .2, .08, top, .05, (G.time * 2 % 1) < .5 ? [255, 48, 48] : [48, 96, 255]); },
+  fire(t, x, z, y) { const top = box(x, z, .76, .76, y, 16 * PX, [205, 60, 50], true); box(x - .28, z - .28, .2, .2, y, 30 * PX, [190, 55, 45]); return Math.max(top, y + 30 * PX); },
+  school(t, x, z, y) { const top = box(x, z, .82, .7, y, 17 * PX, [215, 160, 92], true); box(x + .42, z + .38, .02, .02, y, 30 * PX, [90, 90, 90]); box(x + .48, z + .38, .1, .02, y + 24 * PX, 5 * PX, [232, 74, 74]); return gable(x, z, .9, .78, top, 11 * PX, [150, 70, 55]); },
+  hospital(t, x, z, y, s) { const top = box(x, z, s * .8, s * .7, y, 34 * PX, [240, 240, 245], true); box(x, z, .5, .14, top, .03, [220, 40, 40]); box(x, z, .14, .5, top, .03, [220, 40, 40]); return top; },
+  busstop(t, x, z, y) { box(x - .2, z, .03, .03, y, 12 * PX, [80, 80, 90]); box(x + .2, z, .03, .03, y, 12 * PX, [80, 80, 90]); box(x, z, .5, .22, y + 12 * PX, .03, [60, 130, 220]); return y + .4; },
+  subway(t, x, z, y) { const top = box(x, z, .55, .55, y, 12 * PX, [70, 160, 90]); box(x, z, .2, .2, top, .05, [255, 255, 255]); return top; },
+  trainstation(t, x, z, y, s) { const top = box(x, z, s * .75, s * .5, y, 22 * PX, [200, 160, 120], true); box(x, z + s * .32, s * .9, .25, y + 14 * PX, .03, [120, 70, 60]); return gable(x, z, s * .8, s * .55, top, 12 * PX, [120, 70, 60]); },
+  university(t, x, z, y, s) { const top = box(x, z, s * .8, s * .6, y, 26 * PX, [200, 170, 140], true); gable(x, z, s * .86, s * .66, top, 14 * PX, [90, 60, 60]);
+    const tt = box(x, z + s * .3, .3, .3, y, 56 * PX, [190, 160, 130], true); return gable(x, z + s * .3, .34, .34, tt, 12 * PX, [90, 60, 60]); },
+  rubble(t, x, z, y, s, i) { for (let k = 0; k < 6; k++) box(x + (G.hsh(i, k, 1) - .5) * .7, z + (G.hsh(i, k, 2) - .5) * .7, .12, .12, y, .06 + G.hsh(i, k, 3) * .08, [120 + k * 6, 110 + k * 4, 95]); return y + .15; },
+  // landmarks
+  statue(t, x, z, y) { const p = box(x, z, 1.1, 1.1, y, .3, [170, 170, 175]); const g = [235, 190, 60];
+    const b = box(x, z, .36, .26, p, .9, g); box(x + .25, z, .09, .09, b - .2, .5, g); return cyl(x, z, b, .14, .22, g, 8); },
+  ferris(t, x, z, y) { const R = .78, hub = y + R + .25;
+    for (const dz of [-.18, .18]) { box(x - .35, z + dz, .06, .06, y, hub - y, [200, 200, 210]); box(x + .35, z + dz, .06, .06, y, hub - y, [200, 200, 210]); }
+    for (let k = 0; k < 28; k++) { const a = k / 28 * Math.PI * 2; box(x + Math.cos(a) * R, z, .05, .04, hub + Math.sin(a) * R, .05, [230, 230, 240]); }
+    return hub + R; },
+  museum(t, x, z, y) { const top = box(x, z, 2.3, 1.7, y, .6, [235, 225, 200], true);
+    for (let k = 0; k < 6; k++) cyl(x - .9 + k * .36, z + 1.0, y, .06, .55, [245, 240, 230], 6);
+    box(x, z + 1.0, 2.1, .2, y + .55, .08, [235, 225, 200]);
+    let yy = top; for (let k = 0; k < 4; k++) { const r = .6 * Math.cos(k / 4 * Math.PI / 2), r2 = .6 * Math.cos((k + 1) / 4 * Math.PI / 2); cyl(x, z, yy, r, .15, [90, 160, 120], 12, r2, k === 3); yy += .15; } return yy; },
+  stadium(t, x, z, y) { cyl(x, z, y, 1.35, .5, [170, 170, 178], 18, 1.4, false); cyl(x, z, y, 1.05, .25, [200, 70, 70], 18, 1.3, false); flat(x - .75, z - .5, x + .75, z + .5, y + .02, C([80, 170, 80]));
+    for (const [a, b] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) { box(x + a, z + b, .06, .06, y, 1.1, [190, 190, 200]); box(x + a, z + b, .25, .1, y + 1.1, .12, G.light.night ? [255, 250, 210] : [230, 230, 240]); } return y + 1.2; },
+  airport(t, x, z, y) { flat(x - 1.4, z + .3, x + 1.4, z + .95, y + .01, C([70, 72, 80])); for (let k = 0; k < 7; k++) flat(x - 1.2 + k * .38, z + .6, x - 1.05 + k * .38, z + .65, y + .015, C([240, 240, 240]));
+    box(x - .3, z - .55, 1.4, .6, y, .35, [200, 215, 230], true); cyl(x + .9, z - .7, y, .09, 1.0, [220, 220, 225], 8); return cyl(x + .9, z - .7, y + 1.0, .2, .16, [120, 190, 230], 8); },
+  spacetower(t, x, z, y) { box(x, z, .9, .9, y, .15, [175, 180, 195]); cyl(x, z, y + .15, .2, 3.6, [240, 240, 248], 10, .14); cyl(x, z, y + 3.1, .55, .16, [120, 180, 230], 14); return cyl(x, z, y + 3.75, .04, 1.0, [230, 230, 240], 6, .01); },
+};
+function railLinks(i) { const N = G.N, x = i % N, y = (i / N) | 0, m = G.map, ok = j => m[j].b === 'rail' || m[G.anchorOf(j)].b === 'trainstation';
+  return [x < N - 1 && ok(i + 1), x > 0 && ok(i - 1), y < N - 1 && ok(i + N), y > 0 && ok(i - N)]; }
+function rail(i, x, z, y) {
+  const c = railLinks(i), alongX = c[0] || c[1] || !(c[2] || c[3]), alongZ = c[2] || c[3];
+  const steel = C([110, 110, 120]), wood = C([110, 80, 60]);
+  if (alongX) { for (let k = 0; k < 4; k++) flat(x - .45 + k * .25, z - .22, x - .38 + k * .25, z + .22, y + .01, wood); flat(x - .5, z - .14, x + .5, z - .1, y + .02, steel); flat(x - .5, z + .1, x + .5, z + .14, y + .02, steel); }
+  if (alongZ) { for (let k = 0; k < 4; k++) flat(x - .22, z - .45 + k * .25, x + .22, z - .38 + k * .25, y + .01, wood); flat(x - .14, z - .5, x - .1, z + .5, y + .02, steel); flat(x + .1, z - .5, x + .14, z + .5, y + .02, steel); }
+}
+function generic(t, x, z, y, s, def, i) {
+  const c = [120 + G.hsh(i, 3, 1) * 110 | 0, 120 + G.hsh(i, 3, 2) * 110 | 0, 120 + G.hsh(i, 3, 3) * 110 | 0];
+  return box(x, z, s * .8, s * .8, y, .4 + s * .15, c, true);
+}
+const parseRGBA = s => { const m = /rgba?\(([^)]+)\)/.exec(s || ''); if (!m) return null; const p = m[1].split(',').map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
+
+V.buildMesh = () => {
+  B = mk(); wheels = [];
+  const N = G.N, map = G.map; hTop = new Float32Array(N * N);
+  const o = G.overlay && G.overlays.find(o => o.id === G.overlay);
+  const cliff = G.filter('cliffColor', [140, 104, 70], {});
+  for (let gz = 0; gz < N; gz++) for (let gx = 0; gx < N; gx++) {
+    const i = gz * N + gx, t = map[i], y = groundY(i), x0 = gx, z0 = gz, x = gx + .5, z = gz + .5;
+    hTop[i] = Math.max(hTop[i], y);
+    // ground colour
+    let g;
+    if (t.water) g = G.filter('waterColor', [50, 128, 200], t, i);
+    else {
+      const a = map[G.anchorOf(i)], def = G.buildings[a.b];
+      g = G.filter('groundColor', [98 + t.v * 12, 166 + t.v * 10, 76], t, i);
+      if (G.isZone(t.b) && t.lvl && t.b !== 'R') g = [168, 168, 160];
+      if (def && def.ground) g = def.ground;
+      g = g.map(c => c * (.95 + t.v * .07));
+    }
+    if (o) { const oc = parseRGBA(o.color(i)); if (oc) g = g.map((c, k) => c * (1 - oc[3]) + oc[k] * oc[3]); }
+    if (!G.owned[i]) g = g.map(c => c * .55);
+    flat(x0, z0, x0 + 1, z0 + 1, y, C(g), t.water ? 2 : 0);
+    // cliffs down to lower neighbours, and the sides of the map
+    const nb = [[1, 0, x0 + 1, z0, x0 + 1, z0 + 1], [-1, 0, x0, z0 + 1, x0, z0], [0, 1, x0 + 1, z0 + 1, x0, z0 + 1], [0, -1, x0, z0, x0 + 1, z0]];
+    for (const [dx, dz, ax, az, bx, bz] of nb) {
+      const nx = gx + dx, nz = gz + dz, edge = nx < 0 || nz < 0 || nx >= N || nz >= N;
+      const ny = edge ? -.7 : groundY(nz * N + nx);
+      if (ny < y - .001) wall(ax, az, bx, bz, ny, y, dx, dz, C(edge ? [130, 94, 60] : cliff, edge ? .8 : 1));
+    }
+    if (!t.b && t.tree) { tree(x - .22, z + .12, y, .9, i * 3); tree(x + .18, z - .14, y, .8, i * 3 + 1); tree(x + .16, z + .24, y, 1, i * 3 + 2); hTop[i] = y + .4; continue; }
+    if (!t.b || t.b === 'part') continue;
+    if (t.b === 'ferris') wheels.push(i);
+    if (t.b === 'road') {
+      let ry = y + .006;
+      if (t.water) { ry = y + .14; box(x, z, .2, .2, y - .3, .44, [120, 95, 70]); }
+      flat(x0, z0, x0 + 1, z0 + 1, ry, C(G.filter('roadColor', [78, 80, 88], t, i)));
+      const c = G.roadLinks(i), line = C([235, 205, 90]);
+      for (const [a, b] of [[.06, .2], [.3, .44]]) { // thin dashed middle line
+        if (c[0]) flat(x + a, z - .008, x + b, z + .008, ry + .004, line); if (c[1]) flat(x - b, z - .008, x - a, z + .008, ry + .004, line);
+        if (c[2]) flat(x - .008, z + a, x + .008, z + b, ry + .004, line); if (c[3]) flat(x - .008, z - b, x + .008, z - a, ry + .004, line);
+      }
+      const kerb = C(t.water ? [150, 110, 70] : [170, 170, 165]);
+      if (!c[0]) box(x0 + .97, z, .05, 1, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
+      if (!c[1]) box(x0 + .03, z, .05, 1, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
+      if (!c[2]) box(x, z0 + .97, 1, .05, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
+      if (!c[3]) box(x, z0 + .03, 1, .05, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
+      void kerb; hTop[i] = ry; continue;
+    }
+    if (t.b === 'rail') { rail(i, x, z, y); continue; }
+    let top = y;
+    if (G.isZone(t.b)) top = zone(t, i, x, z, y);
+    else {
+      const def = G.buildings[t.b], s = (def && def.size) || 1, cx = gx + s / 2, cz = gz + s / 2;
+      const art = ART[t.b];
+      top = art ? art(t, cx, cz, y, s, i) : generic(t, cx, cz, y, s, def, i);
+      for (let dz = 0; dz < s; dz++) for (let dx = 0; dx < s; dx++) if (G.inb(gx + dx, gz + dz)) hTop[(gz + dz) * N + gx + dx] = Math.max(hTop[(gz + dz) * N + gx + dx], top);
+    }
+    hTop[i] = Math.max(hTop[i], top);
+  }
+  return B.n / 12;
+};
+
+// ---------- WebGL ----------
+let gl = null, glc = null, prog = null, loc = {}, vboS = null, vboD = null, vboP = null, staticCount = 0;
+const VS = `attribute vec3 p;attribute vec3 nm;attribute vec3 c;attribute vec3 uv;uniform mat4 M;
+varying vec3 vN;varying vec3 vC;varying vec3 vUV;varying vec3 vP;
+void main(){vN=nm;vC=c;vUV=uv;vP=p;gl_Position=M*vec4(p,1.);}`;
+const FS = `precision highp float;varying vec3 vN;varying vec3 vC;varying vec3 vUV;varying vec3 vP;
+uniform vec3 sun;uniform vec3 tint;uniform vec3 sky;uniform vec3 eye;uniform float L;uniform float night;uniform float time;uniform float alpha;uniform float fog0;uniform float fog1;
+float hs(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
+void main(){vec3 n=normalize(vN);float d=max(dot(n,sun),0.);vec3 col=vC*(.6+.45*d);
+ if(vUV.z>1.5){col*=.9+.08*sin(time*1.4+vP.x*.7+vP.z*.45);}
+ col*=L*tint;
+ if(vUV.z>.5&&vUV.z<1.5){vec2 g=vec2(vUV.x/.2,vUV.y/.28);vec2 f=fract(g);
+  if(f.x>.22&&f.x<.78&&f.y>.3&&f.y<.8&&vUV.y>.05){
+   if(night>.5&&hs(floor(g)+floor(vP.xz*2.)+n.xz*7.)<.55) col=vec3(1.,.85,.47); else col=mix(col,vec3(.32,.45,.6)*L,.6);}}
+ float fo=clamp((length(vP-eye)-fog0)/(fog1-fog0),0.,1.)*.8;col=mix(col,sky,fo);
+ gl_FragColor=vec4(col,alpha);}`;
+function initGL() {
+  if (gl) return true;
+  try {
+    glc = document.createElement('canvas');
+    gl = glc.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: false }) || glc.getContext('experimental-webgl');
+    if (!gl) return false;
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    for (const a of ['p', 'nm', 'c', 'uv']) loc[a] = gl.getAttribLocation(prog, a);
+    for (const u of ['M', 'sun', 'tint', 'sky', 'eye', 'L', 'night', 'time', 'alpha', 'fog0', 'fog1']) loc[u] = gl.getUniformLocation(prog, u);
+    vboS = gl.createBuffer(); vboD = gl.createBuffer(); vboP = gl.createBuffer();
+    return true;
+  } catch (e) { console.warn('3D failed', e); gl = null; return false; }
+}
+function bindVBO(b) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  const S = 48; let off = 0;
+  for (const a of ['p', 'nm', 'c', 'uv']) { if (loc[a] >= 0) { gl.enableVertexAttribArray(loc[a]); gl.vertexAttribPointer(loc[a], 3, gl.FLOAT, false, S, off); } off += 12; }
+}
+
+// ---------- camera maths ----------
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; }
+const FOV = .8;
+let M = null, eye = [0, 0, 0], basis = null;
+function targetY() { const N = G.N, gx = G.clamp(Math.floor(cam.tx), 0, N - 1), gz = G.clamp(Math.floor(cam.tz), 0, N - 1); return G.map[gz * N + gx] ? Math.max(0, groundY(gz * N + gx)) : 0; }
+function setupCamera(W, H) {
+  let f;
+  if (walk.on) { // through a person's eyes
+    eye = [walk.x, walk.y, walk.z];
+    const cp = Math.cos(walk.pitch);
+    f = norm([-Math.sin(walk.yaw) * cp, Math.sin(walk.pitch), -Math.cos(walk.yaw) * cp]);
+  } else {
+    const ty = targetY(), cp = Math.cos(cam.pitch);
+    eye = [cam.tx + cam.dist * cp * Math.sin(cam.yaw), ty + cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw)];
+    f = norm([cam.tx - eye[0], ty - eye[1], cam.tz - eye[2]]);
+  }
+  const r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
+  basis = { f, r, u, aspect: W / H };
+  const view = new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -dot(r, eye), -dot(u, eye), dot(f, eye), 1]);
+  const near = walk.on ? .01 : .1, far = walk.on ? G.N * 1.6 : cam.dist * 4 + G.N * 2, t = 1 / Math.tan(FOV / 2), nf = 1 / (near - far);
+  const proj = new Float32Array([t / basis.aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+  M = mul(proj, view);
+}
+// world point -> screen (CSS pixels), or null when behind the camera
+function toScreen(x, y, z) {
+  if (!M) return null;
+  const cx = M[0] * x + M[4] * y + M[8] * z + M[12], cy = M[1] * x + M[5] * y + M[9] * z + M[13], w = M[3] * x + M[7] * y + M[11] * z + M[15];
+  if (w <= .01) return null;
+  return { x: (cx / w * .5 + .5) * G.W, y: (1 - (cy / w * .5 + .5)) * G.H };
+}
+// screen point -> tile under it (walks along the view ray until it goes below the ground or a building top)
+function pick3d(sx, sy) {
+  if (!basis || hTop.length !== G.N * G.N) return -1;
+  const th = Math.tan(FOV / 2), nx = (sx / G.W) * 2 - 1, ny = 1 - (sy / G.H) * 2, { f, r, u, aspect } = basis;
+  const d = norm([f[0] + r[0] * nx * th * aspect + u[0] * ny * th, f[1] + r[1] * nx * th * aspect + u[1] * ny * th, f[2] + r[2] * nx * th * aspect + u[2] * ny * th]);
+  const N = G.N, maxT = cam.dist * 4 + N * 2;
+  let prev = -1;
+  for (let s = 0; s < maxT; s += .05) {
+    const x = eye[0] + d[0] * s, y = eye[1] + d[1] * s, z = eye[2] + d[2] * s;
+    if (y < -1) break;
+    const gx = Math.floor(x), gz = Math.floor(z);
+    if (gx < 0 || gz < 0 || gx >= N || gz >= N) { if (prev >= 0) break; continue; }
+    const i = gz * N + gx; prev = i;
+    if (y <= hTop[i]) return i;
+  }
+  return -1;
+}
+V.pick = pick3d;
+V.lastBuffer = () => B.buf.subarray(0, B.n);
+
+// ---------- drawing ----------
+let sig = 0, sigT = 0, staticBuilt = false, lastOverlay = '';
+function signature() {
+  const m = G.map, o = G.owned; let s = G.N * 7 + Math.floor(G.day / 30) * 13;
+  for (let i = 0; i < m.length; i++) { const t = m[i], b = t.b;
+    s = (Math.imul(s, 31) + (b ? b.charCodeAt(0) * 7 + b.charCodeAt(1) * 3 + b.length : 0) + t.lvl * 131 + t.h * 17 + (t.water ? 3 : 0) + (t.tree ? 5 : 0) + (o[i] ? 11 : 0) + (t.wk ? t.wk.charCodeAt(0) : 0)) | 0; }
+  return s;
+}
+let wheels = [], fullT = 0;
+function upload(vbo, data, count, usage) { gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * 12), usage); }
+function dynamicParts(dt) {
+  // cars: run every sprite's draw with G.drawCar swapped for a recorder (other 2D sprites draw off-screen)
+  const list = []; G.emit('sprites', list);
+  const cars = [], od = G.drawCar, ctx = G.ctx;
+  G.drawCar = (a, b, p, color) => { cars.push([a, b, p, color]); };
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, -1e5, -1e5);
+  for (const s of list) { try { s.draw(); } catch (e) { } }
+  ctx.restore(); G.drawCar = od;
+  B = mk();
+  const N = G.N;
+  for (const [a, b, p, col] of cars) {
+    if (!G.map[a] || !G.map[b]) continue;
+    const ax = a % N, az = (a / N) | 0, bx = b % N, bz = (b / N) | 0, dx = bx - ax, dz = bz - az;
+    const x = ax + .5 + dx * p - dz * .2, z = az + .5 + dz * p + dx * .2;
+    const ya = G.map[a].water ? groundY(a) + .14 : groundY(a), yb = G.map[b].water ? groundY(b) + .14 : groundY(b);
+    const y = ya + (yb - ya) * p + .01, along = Math.abs(dx) > 0;
+    box(x, z, along ? .26 : .14, along ? .14 : .26, y, .08, col);
+    box(x - dx * .02, z - dz * .02, along ? .14 : .12, along ? .12 : .14, y + .08, .05, col.map(c => c * .8));
+  }
+  // moving landmark parts
+  updatePeds(G.playing ? dt : 0); drawPeds();
+  for (const i of wheels) { const t = G.map[i]; if (t && t.b === 'ferris') { const s = G.buildings.ferris.size; ferrisCabins(i % N + s / 2, ((i / N) | 0) + s / 2, groundY(i)); } }
+  return B.n / 12;
+}
+// people walking on the pavements (just for looks)
+let peds = [];
+const SHIRTS = [[220, 60, 60], [60, 120, 220], [250, 200, 40], [80, 180, 90], [240, 140, 40], [170, 90, 200], [240, 240, 240], [40, 40, 50]];
+const SKIN = [[245, 205, 170], [205, 150, 110], [150, 100, 70], [100, 65, 45]];
+G.on('newCity', () => { peds = []; }); G.on('load', () => { peds = []; });
+function updatePeds(dt) {
+  const S = G.S, list = S.roadList || [], target = Math.min(walk.on ? 140 : 70, Math.floor(S.pop / 15), list.length * 2);
+  for (let k = 0; k < 8 && peds.length < target; k++) {
+    let a = list[(Math.random() * list.length) | 0];
+    if (walk.on) for (let tries = 0; tries < 6; tries++) { // put most people near you
+      const j = list[(Math.random() * list.length) | 0]; if (Math.hypot(j % G.N - walk.x, ((j / G.N) | 0) - walk.z) < 10) { a = j; break; } }
+    const nb = G.roadNbrs(a); if (!nb.length) continue;
+    peds.push({ a, b: nb[(Math.random() * nb.length) | 0], p: Math.random(), side: Math.random() < .5 ? 1 : -1, sp: .25 + Math.random() * .2,
+      shirt: SHIRTS[(Math.random() * SHIRTS.length) | 0], skin: SKIN[(Math.random() * SKIN.length) | 0], legs: Math.random() < .5 ? [60, 70, 110] : [70, 60, 50], ph: Math.random() * 6 });
+  }
+  if (peds.length > target) peds.length = target;
+  const mult = G.speed ? Math.min(2, G.SPEEDS[G.speed]) : 0;
+  peds = peds.filter(q => {
+    if (!G.map[q.a] || !G.map[q.b] || G.map[q.a].b !== 'road' || G.map[q.b].b !== 'road') return false;
+    q.p += dt * q.sp * mult;
+    while (q.p >= 1) { q.p -= 1; const nb = G.roadNbrs(q.b); if (!nb.length) return false; const fw = nb.filter(n => n !== q.a), ch = fw.length ? fw : nb; q.a = q.b; q.b = ch[(Math.random() * ch.length) | 0]; }
+    return true;
+  });
+}
+function drawPeds() {
+  const N = G.N;
+  for (const q of peds) {
+    const ax = q.a % N, az = (q.a / N) | 0, dx = q.b % N - ax, dz = ((q.b / N) | 0) - az;
+    const x = ax + .5 + dx * q.p - dz * .41 * q.side, z = az + .5 + dz * q.p + dx * .41 * q.side;
+    const ga = groundY(q.a) + (G.map[q.a].water ? .14 : 0), gb = groundY(q.b) + (G.map[q.b].water ? .14 : 0), y = ga + (gb - ga) * q.p + .006;
+    const step = Math.sin(G.time * 9 + q.ph) * .008 * (G.speed ? 1 : 0);
+    box(x + dx * step, z + dz * step, .022, .022, y, .045, q.legs);
+    box(x, z, .034, .034, y + .045, .045, q.shirt);
+    box(x, z, .024, .024, y + .09, .024, q.skin);
+  }
+}
+function previewParts() {
+  B = mk();
+  if (G.hover >= 0 && G.tool !== 'pan' && G.tool !== 'inspect' && G.playing && G.hover < G.N * G.N) {
+    const T = G.TOOL[G.tool], ok = G.canPlace(G.hover).ok, col = ok ? C([255, 255, 255]) : C([255, 70, 70]);
+    for (const j of G.toolFootprint(G.hover, T)) { if (j < 0) continue; const x = j % G.N, z = (j / G.N) | 0, y = groundY(j) + .03; flat(x + .03, z + .03, x + .97, z + .97, y, col); }
+  }
+  if (G.sel >= 0 && G.sel < G.N * G.N) for (const j of G.footprint(G.sel)) { const x = j % G.N, z = (j / G.N) | 0, y = groundY(j) + .035;
+    const c = C([255, 210, 63]); flat(x, z, x + 1, z + .06, y, c); flat(x, z + .94, x + 1, z + 1, y, c); flat(x, z, x + .06, z + 1, y, c); flat(x + .94, z, x + 1, z + 1, y, c); }
+  return B.n / 12;
+}
+function draw3d(dt) {
+  const f = G.calcLight(), Lt = G.light;
+  const cv = G.canvas, W = cv.width, H = cv.height;
+  if (glc.width !== W || glc.height !== H) { glc.width = W; glc.height = H; }
+  if (cam.spin) cam.yaw += dt * .15;
+  // rebuild the city shapes when something changed
+  sigT -= dt; fullT -= dt;
+  if (!staticBuilt || sigT <= 0) {
+    sigT = .4;
+    const s = signature(), ov = G.overlay || '';
+    if (!staticBuilt || s !== sig || ov !== lastOverlay || fullT <= 0) {
+      fullT = ov ? 1.5 : 6; // overlays, land value colours and flashing lights change without the map changing
+      sig = s; lastOverlay = ov; staticCount = V.buildMesh(); upload(vboS, B.buf, staticCount, gl.STATIC_DRAW); staticBuilt = true;
+    }
+  }
+  const dynCount = dynamicParts(dt); upload(vboD, B.buf, dynCount, gl.DYNAMIC_DRAW);
+  const prevCount = previewParts(); upload(vboP, B.buf, prevCount, gl.DYNAMIC_DRAW);
+  setupCamera(G.W, G.H);
+  const sky = G.filter('skyColor', [120 * f + 14 * (1 - f), 178 * f + 20 * (1 - f), 212 * f + 44 * (1 - f)].map(v => v | 0)).map(c => c / 255);
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(sky[0], sky[1], sky[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(loc.M, false, M);
+  gl.uniform3fv(loc.sun, norm([.35, 1, .15])); gl.uniform3fv(loc.sky, sky); gl.uniform3fv(loc.eye, eye);
+  gl.uniform3fv(loc.tint, [1 - .18 * Lt.NT, 1 - .08 * Lt.NT, 1 + .15 * Lt.NT]);
+  gl.uniform1f(loc.L, Lt.L); gl.uniform1f(loc.night, Lt.night ? 1 : 0); gl.uniform1f(loc.time, G.time);
+  if (walk.on) { gl.uniform1f(loc.fog0, 6); gl.uniform1f(loc.fog1, G.N * 1.2); }
+  else { gl.uniform1f(loc.fog0, cam.dist * 1.3); gl.uniform1f(loc.fog1, cam.dist * 3.6 + 10); }
+  gl.uniform1f(loc.alpha, 1); gl.disable(gl.BLEND); gl.depthMask(true);
+  bindVBO(vboS); gl.drawArrays(gl.TRIANGLES, 0, staticCount);
+  if (dynCount) { bindVBO(vboD); gl.drawArrays(gl.TRIANGLES, 0, dynCount); }
+  if (prevCount) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(loc.alpha, .45);
+    bindVBO(vboP); gl.drawArrays(gl.TRIANGLES, 0, prevCount); gl.depthMask(true); gl.disable(gl.BLEND); }
+  // copy onto the game canvas, then the usual screen things on top
+  const ctx = G.ctx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(glc, 0, 0);
+  ctx.setTransform(G.DPR, 0, 0, G.DPR, 0, 0);
+  G.emit('drawScreen', ctx);
+  G.drawFx(dt);
+}
+
+// ---------- switching on and off ----------
+const draw2d = G.draw;
+G.draw = dt => { if (V.active && gl) { try { draw3d(dt); return; } catch (e) { console.error(e); V.exit(); G.toast('😕 3D stopped working, back to the normal view.', 'bad'); } } draw2d(dt); };
+const tileScreen2d = G.tileScreen;
+G.tileScreen = (i, lift = 0) => {
+  if (!V.active) return tileScreen2d(i, lift);
+  const x = i % G.N + .5, z = ((i / G.N) | 0) + .5, y = (hTop[i] || groundY(i)) + lift * PX * .6;
+  return toScreen(x, y, z) || { x: -999, y: -999 };
+};
+const centerOn2d = G.centerOn;
+G.centerOn = i => { centerOn2d(i); if (V.active) { cam.tx = i % G.N + .5; cam.tz = ((i / G.N) | 0) + .5; } };
+const keyPan2d = G.keyPan;
+G.keyPan = dt => {
+  if (!V.active) return keyPan2d(dt);
+  if (walk.on) return walkStep(dt);
+  const k = G.keys, sp = cam.dist * .9 * dt;
+  let mx = 0, mz = 0;
+  if (k.has('a') || k.has('arrowleft')) mx -= 1; if (k.has('d') || k.has('arrowright')) mx += 1;
+  if (k.has('w') || k.has('arrowup')) mz += 1; if (k.has('s') || k.has('arrowdown')) mz -= 1;
+  if (mx || mz) move(mx * sp, mz * sp);
+  if (k.has('q')) cam.yaw += dt * 1.5; if (k.has('e')) cam.yaw -= dt * 1.5;
+  if (k.has('r')) cam.pitch = G.clamp(cam.pitch + dt, .15, 1.5); if (k.has('f')) cam.pitch = G.clamp(cam.pitch - dt, .15, 1.5);
+};
+function move(right, fwd) { // move the camera target along the ground, relative to where you look
+  const sx = Math.sin(cam.yaw), cz = Math.cos(cam.yaw);
+  cam.tx = G.clamp(cam.tx + right * cz - fwd * sx, 0, G.N); cam.tz = G.clamp(cam.tz - right * sx - fwd * cz, 0, G.N);
+}
+const zoom = k => { cam.dist = G.clamp(cam.dist * k, 2.5, G.N * 1.7); };
+
+// ---------- walking ----------
+const OPEN = { road: 1, park: 1, rail: 1, rubble: 1, busstop: 1 };
+function canStand(x, z) { // streets, parks, grass and empty zones yes; buildings and water no
+  const N = G.N, gx = Math.floor(x), gz = Math.floor(z);
+  if (gx < 0 || gz < 0 || gx >= N || gz >= N) return false;
+  const i = gz * N + gx, t = G.map[i], a = G.map[G.anchorOf(i)];
+  if (t.water && t.b !== 'road') return false;
+  return !a.b || !!OPEN[a.b] || (G.isZone(a.b) && !a.lvl);
+}
+function standY(x, z) { const N = G.N, i = Math.floor(z) * N + Math.floor(x), t = G.map[i]; return (t.water ? groundY(i) + .14 : groundY(i)) + (t.b === 'road' ? .006 : 0); }
+function walkStep(dt) {
+  const k = G.keys;
+  let fwd = -walk.jy, side = walk.jx;
+  if (k.has('w') || k.has('arrowup')) fwd += 1; if (k.has('s') || k.has('arrowdown')) fwd -= 1;
+  if (k.has('d')) side += 1; if (k.has('a')) side -= 1;
+  if (k.has('q') || k.has('arrowleft')) walk.yaw += dt * 1.8; if (k.has('e') || k.has('arrowright')) walk.yaw -= dt * 1.8;
+  if (k.has('r')) walk.pitch = G.clamp(walk.pitch + dt, -1.2, 1.2); if (k.has('f')) walk.pitch = G.clamp(walk.pitch - dt, -1.2, 1.2);
+  const l = Math.hypot(fwd, side); if (l > 1) { fwd /= l; side /= l; }
+  const sp = (k.has('shift') ? 3.2 : 1.4) * dt, sx = Math.sin(walk.yaw), cz = Math.cos(walk.yaw);
+  const dx = (-sx * fwd + cz * side) * sp, dz = (-cz * fwd - sx * side) * sp;
+  if (dx && canStand(walk.x + dx, walk.z)) walk.x += dx; // try each direction on its own so you slide along walls
+  if (dz && canStand(walk.x, walk.z + dz)) walk.z += dz;
+  walk.y += (standY(walk.x, walk.z) + EYE - walk.y) * Math.min(1, dt * 10);
+}
+V.walkStart = () => {
+  if (!V.active) V.enter(); if (!V.active) return;
+  // start on the nearest street (or any open ground) to where you were looking
+  const N = G.N, cx = Math.floor(cam.tx), cz = Math.floor(cam.tz);
+  let best = null;
+  for (let r = 0; r < N && !best; r++) for (let dz = -r; dz <= r && !best; dz++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const x = cx + dx, z = cz + dz; if (!G.inb(x, z)) continue;
+    if (G.map[z * N + x].b === 'road') { best = [x, z]; break; }
+  }
+  if (!best) for (let r = 0; r < N && !best; r++) for (let dz = -r; dz <= r && !best; dz++) for (let dx = -r; dx <= r; dx++) {
+    const x = cx + dx, z = cz + dz; if (G.inb(x, z) && canStand(x + .5, z + .5)) { best = [x, z]; break; }
+  }
+  if (!best) { G.toast('😕 There is nowhere to stand yet. Build a road first!', 'bad'); return; }
+  Object.assign(walk, { on: true, x: best[0] + .5, z: best[1] + .5, yaw: cam.yaw, pitch: .05, jx: 0, jy: 0 });
+  walk.y = standY(walk.x, walk.z) + EYE; cam.spin = false;
+  showWalkUI(true);
+  G.toast('🚶 You are walking in your city! Use WASD or the joystick to walk, and drag to look around.', 'good');
+};
+V.walkStop = () => {
+  if (!walk.on) return;
+  walk.on = false; cam.tx = walk.x; cam.tz = walk.z; cam.yaw = walk.yaw; showWalkUI(false);
+};
+let joy = null;
+function showWalkUI(on) {
+  if (bar) { const b = bar.querySelector('[data-a=w]'); if (b) { b.classList.toggle('on', on); b.title = on ? 'Stop walking (look from the sky)' : 'Walk around as a person'; } }
+  if (on && !joy) buildJoystick();
+  if (joy) joy.hidden = !on;
+}
+function buildJoystick() {
+  joy = document.createElement('div'); joy.id = 'v3joy'; joy.hidden = true; joy.title = 'Walk';
+  joy.innerHTML = '<div></div>';
+  const st = document.createElement('style');
+  st.textContent = `#v3joy { position: fixed; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(112px + env(safe-area-inset-bottom, 0px)); width: 116px; height: 116px; border-radius: 50%;
+    background: rgba(18,24,38,.55); border: 2px solid rgba(255,255,255,.35); z-index: 3; touch-action: none; }
+    #v3joy[hidden] { display: none; }
+    #v3joy div { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255,210,63,.9); pointer-events: none; }`;
+  document.head.appendChild(st); document.body.appendChild(joy);
+  const knob = joy.firstChild; let id = null;
+  const set = e => {
+    const r = joy.getBoundingClientRect(), R = r.width / 2;
+    let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    walk.jx = x; walk.jy = y; knob.style.transform = `translate(${x * R * .6}px, ${y * R * .6}px)`;
+  };
+  const reset = () => { id = null; walk.jx = walk.jy = 0; knob.style.transform = ''; };
+  joy.addEventListener('pointerdown', e => { id = e.pointerId; joy.setPointerCapture(id); set(e); e.preventDefault(); });
+  joy.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
+  joy.addEventListener('pointerup', reset); joy.addEventListener('pointercancel', reset);
+}
+
+let bar = null, btn = null;
+function buildBar() {
+  bar = document.createElement('div'); bar.id = 'v3bar'; bar.className = 'panel'; bar.hidden = true;
+  bar.innerHTML = `<button data-a="l" title="Spin left (Q)">⟲</button><button data-a="r" title="Spin right (E)">⟳</button>
+    <button data-a="u" title="Look from higher up (R)">⤒</button><button data-a="d" title="Look from lower down (F)">⤓</button>
+    <button data-a="i" title="Zoom in">＋</button><button data-a="o" title="Zoom out">－</button>
+    <button data-a="w" title="Walk around as a person">🚶</button><button data-a="s" title="Slowly spin around the city">🎠</button><button data-a="x" title="Back to the flat view (V)">2D</button>`;
+  document.body.appendChild(bar);
+  const st = document.createElement('style');
+  st.textContent = `#v3bar { right: calc(8px + env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 5px; padding: 6px; z-index: 2; }
+    #v3bar[hidden] { display: none; } #v3bar button { min-width: 40px; min-height: 36px; font-size: 17px; }`;
+  document.head.appendChild(st);
+  bar.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const a = b.dataset.a;
+    if (a === 'w') { if (walk.on) V.walkStop(); else V.walkStart(); return; }
+    if (walk.on) { // buttons turn and tilt your head while walking
+      if (a === 'l') walk.yaw += Math.PI / 4; if (a === 'r') walk.yaw -= Math.PI / 4;
+      if (a === 'u') walk.pitch = G.clamp(walk.pitch + .2, -1.2, 1.2); if (a === 'd') walk.pitch = G.clamp(walk.pitch - .2, -1.2, 1.2);
+      if (a === 'x') V.exit();
+      return;
+    }
+    if (a === 'l') cam.yaw += Math.PI / 4; if (a === 'r') cam.yaw -= Math.PI / 4;
+    if (a === 'u') cam.pitch = G.clamp(cam.pitch + .2, .15, 1.5); if (a === 'd') cam.pitch = G.clamp(cam.pitch - .2, .15, 1.5);
+    if (a === 'i') zoom(1 / 1.25); if (a === 'o') zoom(1.25);
+    if (a === 's') { cam.spin = !cam.spin; b.classList.toggle('on', cam.spin); }
+    if (a === 'x') V.exit();
+  };
+}
+V.enter = () => {
+  if (V.active || !G.playing) return;
+  if (!initGL()) { G.toast('😕 Sorry, 3D does not work on this device or browser.', 'bad'); return; }
+  if (!bar) buildBar();
+  // start looking at the same spot as the flat view
+  const c = G.cam, fx = (c.x / G.HW + c.y / G.HH) / 2, fy = (c.y / G.HH - c.x / G.HW) / 2;
+  cam.tx = G.clamp(fx + .5, 0, G.N); cam.tz = G.clamp(fy + .5, 0, G.N); cam.dist = G.clamp(17 / c.z, 4, G.N * 1.7);
+  cam.yaw = Math.PI / 4; cam.pitch = .62;
+  V.active = true; staticBuilt = false; bar.hidden = false; if (btn) btn.classList.add('on');
+  G.hover = -1;
+  G.toast('🧊 3D mode! Drag to spin (or use the buttons on the right), pinch or scroll to zoom.', 'good');
+  if (G.sfx) G.sfx('open');
+};
+V.exit = () => {
+  if (!V.active) return;
+  V.walkStop();
+  V.active = false; cam.spin = false; if (bar) { bar.hidden = true; const s = bar.querySelector('[data-a=s]'); if (s) s.classList.remove('on'); }
+  if (btn) btn.classList.remove('on');
+  G.cam.x = (cam.tx - cam.tz) * G.HW; G.cam.y = (cam.tx + cam.tz - 1) * G.HH; G.cam.z = G.clamp(17 / cam.dist, .25, 2.8); G.clampCam();
+  if (G.sfx) G.sfx('close');
+};
+V.toggle = () => V.active ? V.exit() : V.enter();
+G.on('ready', () => { btn = G.ui.topButton('🧊', '3D view (V)', V.toggle); });
+G.on('showStart', () => V.exit());
+G.on('newCity', () => { staticBuilt = false; });
+G.on('load', () => { staticBuilt = false; });
+G.on('key', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'v' && !e.ctrlKey && !e.metaKey) { V.toggle(); return true; }
+  if (V.active && 'qerf'.includes(k) && k.length === 1) return true; // handled in keyPan
+  if (V.active && k === 'g') { if (walk.on) V.walkStop(); else V.walkStart(); return true; }
+  if (walk.on && e.key === 'Escape') { V.walkStop(); return true; }
+  if (V.active && (e.key === '+' || e.key === '=')) { zoom(1 / 1.15); return true; }
+  if (V.active && e.key === '-') { zoom(1.15); return true; }
+  return false;
+});
+
+// ---------- pointer input while in 3D (caught before the flat-view handlers) ----------
+const pointers = new Map(); let drag = null;
+const isDragTool = () => { const T = G.TOOL[G.tool]; return T && T.drag; };
+function use(tile, sx, sy, dragging) {
+  if (!G.playing || tile < 0) return;
+  if (G.ask('pointerTool', tile, sx, sy, dragging)) return;
+  G.applyTool(tile, dragging);
+}
+function paintTo(tile, sx, sy) {
+  if (tile < 0 || tile === drag.last) return;
+  if (drag.last >= 0) G.gridLine(drag.last, tile, i => { if (i !== drag.last) use(i, sx, sy, true); }); else use(tile, sx, sy, true);
+  drag.last = tile;
+}
+const mine = e => V.active && e.target === G.canvas;
+const stop = e => { e.stopImmediatePropagation(); e.stopPropagation(); };
+addEventListener('pointerdown', e => {
+  if (!mine(e)) return; stop(e);
+  G.canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    drag = { mode: 'two', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, ang: Math.atan2(b.y - a.y, b.x - a.x), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, dist: cam.dist };
+    return;
+  }
+  if (pointers.size > 2) return;
+  cam.spin = false;
+  if (e.button === 1 || e.button === 2) { drag = walk.on ? { mode: 'look', x: e.clientX, y: e.clientY } : { mode: 'pan', x: e.clientX, y: e.clientY }; return; }
+  const tile = pick3d(e.clientX, e.clientY);
+  if (walk.on) { drag = { mode: 'pending', x: e.clientX, y: e.clientY, tile, look: true }; return; }
+  if (e.shiftKey || G.tool === 'pan') { drag = { mode: 'orbit', x: e.clientX, y: e.clientY }; return; }
+  if (isDragTool() && e.pointerType !== 'touch') { drag = { mode: 'paint', last: tile }; use(tile, e.clientX, e.clientY, false); return; }
+  drag = { mode: 'pending', x: e.clientX, y: e.clientY, tile };
+}, true);
+addEventListener('pointermove', e => {
+  if (!mine(e) && !(V.active && drag && pointers.has(e.pointerId))) return; stop(e);
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (e.pointerType !== 'touch') G.hover = pick3d(e.clientX, e.clientY);
+  G.mouse = { x: e.clientX, y: e.clientY };
+  if (!drag) return;
+  if (drag.mode === 'two' && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, ang = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    cam.dist = G.clamp(drag.dist * drag.d / d, 2.5, G.N * 1.7);
+    cam.yaw -= ang - drag.ang; drag.ang = ang;
+    const k = cam.dist / G.H * 1.6; move(-(mx - drag.mx) * k, (my - drag.my) * k / Math.max(.35, Math.sin(cam.pitch))); drag.mx = mx; drag.my = my;
+    return;
+  }
+  if (drag.mode === 'look') {
+    walk.yaw -= (e.clientX - drag.x) * .006; walk.pitch = G.clamp(walk.pitch - (e.clientY - drag.y) * .005, -1.2, 1.2);
+    drag.x = e.clientX; drag.y = e.clientY; return;
+  }
+  if (walk.on && drag.mode === 'two') { // two fingers while walking: look around too
+    const [a, b] = [...pointers.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    walk.yaw -= (mx - drag.mx) * .006; walk.pitch = G.clamp(walk.pitch - (my - drag.my) * .005, -1.2, 1.2); drag.mx = mx; drag.my = my; return;
+  }
+  if (drag.mode === 'pan') { const k = cam.dist / G.H * 1.6; move(-(e.clientX - drag.x) * k, (e.clientY - drag.y) * k / Math.max(.35, Math.sin(cam.pitch))); drag.x = e.clientX; drag.y = e.clientY; return; }
+  if (drag.mode === 'orbit') {
+    cam.yaw -= (e.clientX - drag.x) * .008; cam.pitch = G.clamp(cam.pitch + (e.clientY - drag.y) * .006, .15, 1.5);
+    drag.x = e.clientX; drag.y = e.clientY; return;
+  }
+  if (drag.mode === 'pending') {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) return;
+    if (drag.look) { drag = { mode: 'look', x: drag.x, y: drag.y }; return; }
+    if (isDragTool()) { const t0 = drag.tile; drag = { mode: 'paint', last: -1 }; paintTo(t0, e.clientX, e.clientY); }
+    else { drag = { mode: 'orbit', x: drag.x, y: drag.y }; return; }
+  }
+  if (drag.mode === 'paint') paintTo(pick3d(e.clientX, e.clientY), e.clientX, e.clientY);
+}, true);
+function end(e) {
+  if (!V.active || !pointers.has(e.pointerId)) return; stop(e);
+  pointers.delete(e.pointerId);
+  if (drag && drag.mode === 'pending' && e.type === 'pointerup') use(drag.tile, drag.x, drag.y, false);
+  if (pointers.size === 0) drag = null; else if (drag && drag.mode === 'two') drag = null;
+}
+addEventListener('pointerup', end, true);
+addEventListener('pointercancel', end, true);
+addEventListener('wheel', e => { if (!mine(e)) return; stop(e); e.preventDefault(); if (walk.on) return; zoom(e.deltaY < 0 ? 1 / 1.12 : 1.12); }, { capture: true, passive: false });
+})();

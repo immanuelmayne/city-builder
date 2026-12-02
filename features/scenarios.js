@@ -201,14 +201,15 @@ function openList() {
   card.onclick = e => {
     const b = e.target && e.target.closest && e.target.closest('button'); if (!b || !b.dataset.scn) return;
     const saved = G.loadSave();
-    if (saved && G.$('start').hidden === false && !confirm(`Start a challenge? "${saved.cityName}" will be replaced.`)) return;
-    start(b.dataset.scn);
+    const id = b.dataset.scn;
+    if (saved && G.$('start').hidden === false) G.ui.confirm(`Start a challenge? "${saved.cityName}" will be replaced.`, () => start(id), '🏆 Start the challenge');
+    else start(id);
   };
 }
 G.on('ready', () => {
   const b = document.createElement('button'); b.className = 'big'; b.textContent = '🏆 Play a challenge'; b.onclick = openList;
   G.ui.startOption(b);
-  G.ui.menuButton('🏆 Challenges', () => { if (confirm('Start a challenge? Your current city will be replaced.')) openList(); });
+  G.ui.menuButton('🏆 Challenges', () => G.ui.confirm('Start a challenge? Your current city will be replaced.', openList, '🏆 Pick a challenge'));
 });
 
 G.scenarios = { list: LIST, start, check, goals, openList, finish, smogHomes, savings };

@@ -157,6 +157,17 @@ G.ui.modal = (id, title, content, o = {}) => {
   return m.querySelector('.card');
 };
 G.ui.closeModal = id => { const m = $('m-' + id); if (m && !m.hidden) { m.hidden = true; if (m._onClose) m._onClose(); } };
+// An in-game "Are you sure?" window (the browser's confirm() is blocked in some places, like embedded pages).
+G.ui.confirm = (text, onYes, yesLabel = 'Yes') => {
+  const card = G.ui.modal('confirm', '🤔 Are you sure?',
+    `<p>${text}</p><button class="big primary" data-yes="1">${yesLabel}</button><button class="big" data-no="1">No, go back</button>`);
+  card.parentNode.style.zIndex = 20;
+  card.onclick = e => {
+    const b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.yes) { G.ui.closeModal('confirm'); onYes(); } else if (b.dataset.no) G.ui.closeModal('confirm');
+  };
+};
 G.ui.menuButton = (label, fn) => {
   const b = document.createElement('button'); b.className = 'big'; b.textContent = label;
   b.onclick = () => { $('menu').hidden = true; fn(); };
@@ -191,12 +202,13 @@ G.initUI = () => {
   $('mClose').onclick = () => { $('menu').hidden = true; };
   $('mSave').onclick = () => { G.save(); G.toast('💾 City saved!', 'good'); $('menu').hidden = true; };
   $('mHelp').onclick = () => { $('menu').hidden = true; $('help').hidden = false; };
-  $('mNew').onclick = () => { if (confirm('Start a new city? Your current city will be replaced.')) { $('menu').hidden = true; G.playing = false; G.showStart(); } };
+  $('mNew').onclick = () => { $('menu').hidden = true; G.ui.confirm('Start a new city? Your current city will be replaced.', () => { G.playing = false; G.showStart(); }, '🆕 Start a new city'); };
   $('hClose').onclick = () => { $('help').hidden = true; };
   $('sHelp').onclick = () => { $('help').hidden = false; };
   $('newBtn').onclick = () => {
-    const d = G.loadSave(); if (d && !confirm(`Start over? "${d.cityName}" will be replaced.`)) return;
-    G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' });
+    const go = () => G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' });
+    const d = G.loadSave();
+    if (d) G.ui.confirm(`Start over? "${d.cityName}" will be replaced.`, go, '🏗️ Build a new city'); else go();
   };
   $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });
 };

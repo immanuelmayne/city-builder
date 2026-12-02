@@ -103,6 +103,9 @@ P.postcard = () => {
     const a = document.createElement('a');
     a.href = url; a.download = `${(G.cityName || 'city').replace(/[^\w\- ]+/g, '').trim() || 'city'}-postcard.png`;
     document.body.appendChild(a); a.click(); a.remove();
+    // also show it, so it can be saved by long-press / right-click where downloads are blocked
+    G.ui.modal('postcard', '💾 Your postcard', `<img src="${url}" alt="Postcard of ${G.cityName}" style="width:100%;border-radius:10px;display:block">` +
+      '<p>If it did not download, press and hold (or right-click) the picture to save it.</p>');
     G.beep(880, .08, 'triangle', .05); setTimeout(() => G.beep(1320, .1, 'triangle', .04), 90);
     flash();
   } catch (e) { console.warn('postcard failed', e); }

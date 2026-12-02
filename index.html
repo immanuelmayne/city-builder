@@ -18,7 +18,7 @@
   button.on { background: var(--acc); color: #1b1b1b; border-color: var(--acc); }
   select { font: inherit; color: var(--txt); background: #1d2538; border: 1px solid var(--line); border-radius: 9px; padding: 4px 6px; }
 
-  #top { top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 7px 12px; }
+  #top { top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 7px 12px; }
   .stat { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
   .stat b { font-size: 15px; }
   .stat small { color: var(--mut); font-size: 12px; }
@@ -35,7 +35,7 @@
   .barbox::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255,255,255,.4); }
   .fill { position: absolute; left: 0; right: 0; border-radius: 3px; transition: all .4s; }
 
-  #tools { left: 50%; transform: translateX(-50%); bottom: 8px; max-width: calc(100% - 16px); display: flex; gap: 5px;
+  #tools { left: 50%; transform: translateX(-50%); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 16px); display: flex; gap: 5px;
     padding: 6px; overflow-x: auto; scrollbar-width: thin; }
   .tool { flex: 0 0 auto; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border-radius: 10px; }
   .tool .ic { font-size: 22px; line-height: 1.1; }

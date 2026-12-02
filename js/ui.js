@@ -213,6 +213,11 @@ G.initUI = () => {
   $('mHelp').onclick = () => { $('menu').hidden = true; $('help').hidden = false; };
   $('mNew').onclick = () => { $('menu').hidden = true; G.save(); G.playing = false; G.showStart(); };
   $('hClose').onclick = () => { $('help').hidden = true; };
+  document.querySelector('#help .htabs').onclick = e => { // How to play tabs
+    const b = e.target.closest('button'); if (!b) return;
+    document.querySelectorAll('#help .htabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('#help .hpage').forEach(p => { p.hidden = p.dataset.h !== b.dataset.h; });
+  };
   $('sHelp').onclick = () => { $('help').hidden = false; };
   $('newBtn').onclick = () => { G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' }); $('nameIn').value = ''; };
   $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });

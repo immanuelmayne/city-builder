@@ -36,7 +36,7 @@
   .fill { position: absolute; left: 0; right: 0; border-radius: 3px; transition: all .4s; }
 
   #tools { left: 50%; transform: translateX(-50%); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 16px); display: flex; gap: 5px;
-    padding: 6px; overflow-x: auto; scrollbar-width: thin; }
+    padding: 6px; overflow-x: auto; }
   .tool { flex: 0 0 auto; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border-radius: 10px; }
   .tool .ic { font-size: 22px; line-height: 1.1; }
   .tool .nm { font-size: 11px; white-space: nowrap; }
@@ -91,6 +91,23 @@
   .cityRow .cityGo b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cityRow .cityGo small { font-weight: 400; font-size: 12px; opacity: .8; }
   .cityRow .cityDel { width: 48px; flex: none; }
+  /* How to play: tabs of short tips */
+  .htabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 14px; }
+  .htabs button { padding: 6px 11px; font-size: 14px; border-radius: 20px; }
+  .hpage { display: grid; gap: 12px; margin-bottom: 14px; }
+  .hpage[hidden] { display: none; }
+  .tip { display: flex; gap: 12px; align-items: center; }
+  .tip span { font-size: 24px; width: 36px; text-align: center; flex: none; }
+  .tip p { margin: 0; color: var(--mut); line-height: 1.4; }
+  .tip b { color: var(--txt); }
+  /* scrollbars: very thin and in the game's colours, or hidden on sideways strips */
+  * { scrollbar-width: thin; scrollbar-color: rgba(255,210,63,.45) transparent; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,210,63,.45); border-radius: 4px; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  #tools, #catpop .catrow, #top { scrollbar-width: none; }
+  #tools::-webkit-scrollbar, #catpop .catrow::-webkit-scrollbar, #top::-webkit-scrollbar { display: none; }
   #startExtra:empty { display: none; }
   #startExtra { display: grid; gap: 8px; margin-bottom: 8px; }
   #topExtra:empty { display: none; }
@@ -160,28 +177,48 @@
 <div id="help" class="modal" hidden>
   <div class="card">
     <h2>❓ How to play</h2>
-    <ul>
-      <li><b>Roads first.</b> Drag with 🛣️ Road to draw streets. Zones must be within 2 tiles of a road.</li>
-      <li><b>Zone land.</b> 🏠 Homes bring people, 🏪 Shops and 🏭 Factories give them jobs. Watch the <b>R C I</b> bars to see what's wanted.</li>
-      <li><b>Power.</b> Nothing grows without ⚡ electricity. One Power Plant powers about 250 units for the whole city.</li>
-      <li><b>Water.</b> Buildings can't grow past level 1 without a 💧 Water Tower.</li>
-      <li><b>Happy people</b> like 🌳 parks, trees, water views, 🚓 police, 🚒 fire stations and 🏫 schools, and hate factory pollution. Happier land grows taller buildings.</li>
-      <li><b>Money.</b> You're the mayor, so the taxes are yours! New residents pay $5 each when they move in, and 🪙 taxes fly into your money every month. You only spend money when you build something, and it never goes below $0. Raising taxes earns more but slows growth.</li>
-      <li><b>🏙️ Lots of cities.</b> Build as many cities as you like. ☰ Menu → 🏙️ My cities saves this one and lets you switch to another or build a new one. Your cities are saved in this browser.</li>
-      <li><b>Maps.</b> On the start screen pick 🌳 Classic, 🏝️ Island, ⛰️ Mountains, 🏜️ Desert or ❄️ Snow, and a size from Small to Huge. Roads and zones can't go on steep hills.</li>
-      <li><b>⛰️ Land.</b> You start with the middle of the map. 🗺️ Buy Land buys the plot next door. Raise, Lower, Level, Dig water and Fill water shape the ground.</li>
-      <li><b>🗿 Landmarks.</b> Grow your city to unlock giant wonders like the Stadium, Airport and Space Tower. Tourists come to visit and pay you every month.</li>
-      <li><b>🎓 Smart and rich.</b> Schools and a University turn factories into clean 🔬 high-tech labs, and the nicest neighbourhoods grow fancy mansions.</li>
-      <li><b>🚌 Transit.</b> Bus Stops, Subway Stations and Trains take cars off busy roads. The 🚗 Traffic view shows red where roads are jammed.</li>
-      <li><b>💬 Citizens.</b> Inspect a home to meet the people who live there, or click a car or person and 🎥 Follow them. Tap 💬 to hear what your city thinks.</li>
-      <li><b>🏥 Hospital and 🎉 fun.</b> Hospitals keep people healthy. Watch for parades, park festivals, fireworks and lucky surprises.</li>
-      <li><b>🌦️ Seasons.</b> Spring, summer, autumn and winter change the colours. Tap the weather button for a forecast.</li>
-      <li><b>📜 💰 🤝 Mayor's desk.</b> Choose City Rules, see your Budget and set taxes for homes, shops and factories, and sell spare power or water to neighbour towns.</li>
-      <li><b>🏆 Badges and challenges.</b> Earn badges as you build, or pick a challenge on the start screen and finish fast for ⭐⭐⭐.</li>
-      <li><b>🧊 3D mode.</b> Press 🧊 or V to see your city in real 3D. Drag to spin it around with 🔍 Inspect or ✋ Move, or use ⟲ ⟳ ⤒ ⤓ on the right (Q E R F keys), pinch or scroll to zoom, and right-drag or two fingers to move. You can still build in 3D. 🎠 slowly spins around your city. Tap 🚶 (or G) to walk around your streets as a person: WASD or the joystick to walk, drag to look, Shift to run.</li>
-      <li><b>📷 Photo mode.</b> Press 📷 or P to hide the buttons, change the time of day and save a postcard.</li>
-    </ul>
-    <p><b>Controls:</b> left-click / tap to build, drag to paint. Right-drag, middle-drag or the ✋ tool (or WASD / arrow keys) to move. Mouse wheel or pinch to zoom. Keys 1–9 and 0 pick tools, Space pauses. The 🔊 button switches between all sounds, effects only and silence.</p>
+    <div class="htabs" role="tablist">
+      <button class="on" data-h="start">🏁 Start</button><button data-h="money">💰 Money</button><button data-h="grow">🏗️ Grow</button><button data-h="fun">🎉 Fun</button><button data-h="keys">🎮 Controls</button>
+    </div>
+    <div class="hpage" data-h="start">
+      <div class="tip"><span>🛣️</span><p><b>Roads first.</b> Drag with Road to draw streets.</p></div>
+      <div class="tip"><span>🏠</span><p><b>Zone land</b> near roads. Homes bring people, 🏪 Shops and 🏭 Factories give them jobs.</p></div>
+      <div class="tip"><span>📊</span><p><b>R C I bars</b> show what your city wants more of.</p></div>
+      <div class="tip"><span>⚡</span><p><b>Power.</b> Nothing grows without a Power Plant.</p></div>
+      <div class="tip"><span>💧</span><p><b>Water.</b> A Water Tower lets buildings grow taller.</p></div>
+      <div class="tip"><span>😊</span><p><b>Happy people</b> like parks, trees, water, police, fire stations and schools.</p></div>
+    </div>
+    <div class="hpage" data-h="money" hidden>
+      <div class="tip"><span>👑</span><p><b>You're the mayor,</b> so the taxes are yours!</p></div>
+      <div class="tip"><span>🪙</span><p><b>Taxes</b> fly into your money every month, and new people pay $5 when they move in.</p></div>
+      <div class="tip"><span>🛡️</span><p><b>You never lose money.</b> You only spend it when you build, and it never goes below $0.</p></div>
+      <div class="tip"><span>📈</span><p><b>Higher taxes</b> earn more, but fewer people move in.</p></div>
+      <div class="tip"><span>📜</span><p><b>Mayor's desk:</b> 📜 City Rules, 💰 Budget and 🤝 trade with neighbour towns.</p></div>
+    </div>
+    <div class="hpage" data-h="grow" hidden>
+      <div class="tip"><span>🏙️</span><p><b>Lots of cities.</b> ☰ Menu → My cities to switch or start a new one.</p></div>
+      <div class="tip"><span>🗺️</span><p><b>Maps:</b> Classic, Island, Mountains, Desert or Snow, from Small to Huge.</p></div>
+      <div class="tip"><span>⛰️</span><p><b>Land.</b> Buy the plot next door, and raise, lower or dig the ground.</p></div>
+      <div class="tip"><span>🗿</span><p><b>Landmarks</b> unlock as you grow. Tourists visit and pay you.</p></div>
+      <div class="tip"><span>🎓</span><p><b>Schools</b> turn factories into clean 🔬 labs, and nice areas grow mansions.</p></div>
+      <div class="tip"><span>🚌</span><p><b>Transit</b> takes cars off busy roads. The Traffic view shows jams in red.</p></div>
+    </div>
+    <div class="hpage" data-h="fun" hidden>
+      <div class="tip"><span>🧊</span><p><b>3D mode.</b> Press 🧊 or V and spin your city around.</p></div>
+      <div class="tip"><span>🚶</span><p><b>Walk as a person.</b> In 3D tap 🚶 and walk your streets.</p></div>
+      <div class="tip"><span>📷</span><p><b>Photo mode.</b> Press 📷 or P and save a postcard.</p></div>
+      <div class="tip"><span>💬</span><p><b>Citizens.</b> Inspect a home to meet people, or 🎥 follow a car.</p></div>
+      <div class="tip"><span>🏆</span><p><b>Badges and challenges</b> for ⭐⭐⭐.</p></div>
+      <div class="tip"><span>🌦️</span><p><b>Seasons, weather</b>, parades, fireworks and lucky surprises.</p></div>
+    </div>
+    <div class="hpage" data-h="keys" hidden>
+      <div class="tip"><span>👆</span><p><b>Tap or click</b> to build. Drag to draw roads and zones.</p></div>
+      <div class="tip"><span>✋</span><p><b>Move:</b> right-drag, the ✋ tool, or WASD / arrow keys.</p></div>
+      <div class="tip"><span>🔍</span><p><b>Zoom:</b> mouse wheel or pinch.</p></div>
+      <div class="tip"><span>⌨️</span><p><b>Keys:</b> 1–9 and 0 pick tools, Space pauses, B bulldozes.</p></div>
+      <div class="tip"><span>🧊</span><p><b>In 3D:</b> drag or Q / E spins, R / F tilts, G walks, Shift runs.</p></div>
+      <div class="tip"><span>🔊</span><p><b>Sound button:</b> all sounds, effects only, or off.</p></div>
+    </div>
     <button class="big primary" id="hClose">Got it!</button>
   </div>
 </div>

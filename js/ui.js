@@ -4,7 +4,9 @@
 //   G.ui.closeModal(id)
 //   G.ui.menuButton(label, fn)          adds a button to the ☰ menu
 //   G.ui.topButton(icon, title, fn)     adds a small button to the top bar, returns it
-//   G.ui.startOption(html | element)    adds controls to the new-city start screen (read them in G.filter('newCityOpts'))
+//   G.ui.startOption(html | element, where)  adds controls to the start screen: where 'setup' (default) = the new-city
+//                                       choices shown after "Build a new city" (read them in G.filter('newCityOpts')),
+//                                       'more' = extra buttons always on the start screen (like challenges)
 //   G.toast(msg, 'good' | 'bad' | '')   G.moneyPop(text, good)
 //   G.filter('infoRows', rows, i)       add [label, value] rows to the Inspect panel
 //   G.emit('updateUI')                  after the top bar refreshes
@@ -186,8 +188,8 @@ G.ui.topButton = (icon, title, fn) => {
   const b = document.createElement('button'); b.textContent = icon; b.title = title; b.onclick = fn;
   $('topExtra').appendChild(b); return b;
 };
-G.ui.startOption = content => {
-  const box = $('startExtra');
+G.ui.startOption = (content, where = 'setup') => {
+  const box = $(where === 'more' ? 'startMore' : 'startExtra');
   if (typeof content === 'string') box.insertAdjacentHTML('beforeend', content); else box.appendChild(content);
 };
 
@@ -211,7 +213,18 @@ G.initUI = () => {
   $('mClose').onclick = () => { $('menu').hidden = true; };
   $('mSave').onclick = () => { G.save(); G.toast('💾 City saved!', 'good'); $('menu').hidden = true; };
   $('mHelp').onclick = () => { $('menu').hidden = true; $('help').hidden = false; };
-  $('mNew').onclick = () => { $('menu').hidden = true; G.save(); G.playing = false; G.showStart(); };
+  $('mNew').onclick = () => { $('menu').hidden = true; G.save(); G.playing = false; G.showStart(); G.ui.openCities(); };
+  $('mX').onclick = () => { $('menu').hidden = true; };
+  $('hX').onclick = () => { $('help').hidden = true; };
+  $('menu').addEventListener('pointerdown', e => { if (e.target === $('menu')) $('menu').hidden = true; });
+  $('help').addEventListener('pointerdown', e => { if (e.target === $('help')) $('help').hidden = true; });
+  $('citiesBtn').onclick = () => G.ui.openCities();
+  $('dX').onclick = () => G.ui.closeCities();
+  $('cityDrawer').addEventListener('pointerdown', e => { if (e.target === $('cityDrawer')) G.ui.closeCities(); });
+  addEventListener('keydown', e => { // Esc closes the top-most window
+    if (e.key !== 'Escape') return;
+    if (!$('cityDrawer').hidden) G.ui.closeCities(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('menu').hidden) $('menu').hidden = true;
+  });
   $('hClose').onclick = () => { $('help').hidden = true; };
   document.querySelector('#help .htabs').onclick = e => { // How to play tabs
     const b = e.target.closest('button'); if (!b) return;
@@ -219,7 +232,12 @@ G.initUI = () => {
     document.querySelectorAll('#help .hpage').forEach(p => { p.hidden = p.dataset.h !== b.dataset.h; });
   };
   $('sHelp').onclick = () => { $('help').hidden = false; };
-  $('newBtn').onclick = () => { G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' }); $('nameIn').value = ''; };
+  // first tap shows the name, map type and size; the second one builds
+  $('newBtn').onclick = () => {
+    if ($('newSetup').hidden) { setupOpen(true); return; }
+    G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' }); $('nameIn').value = '';
+  };
+  $('setupBack').onclick = () => setupOpen(false);
   $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });
   $('cityList').onclick = e => {
     const b = e.target.closest && e.target.closest('button'); if (!b) return;
@@ -230,18 +248,27 @@ G.initUI = () => {
     }
     const d = G.loadSave(c.id);
     if (!d) { G.toast(`😕 "${c.name}" could not be opened.`, 'bad'); return; }
-    $('start').hidden = true; G.loadData(d); G.toast(`👋 Welcome back to ${G.cityName}!`, 'good');
+    G.ui.closeCities(); $('start').hidden = true; G.loadData(d); G.toast(`👋 Welcome back to ${G.cityName}!`, 'good');
   };
 };
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const SIZE_NAMES = { 32: 'Small', 48: 'Medium', 64: 'Large', 96: 'Huge' };
+function setupOpen(on) {
+  $('newSetup').hidden = !on; $('setupBack').hidden = !on; $('startMain').hidden = on;
+  $('newBtn').textContent = on ? '✅ Start building' : G.cities().length ? '🏗️ Build another city' : '🏗️ Build a new city';
+  if (on && window.matchMedia && matchMedia('(pointer: fine)').matches) $('nameIn').focus();
+}
+G.ui.openCities = () => { if (G.cities().length) $('cityDrawer').hidden = false; };
+G.ui.closeCities = () => { $('cityDrawer').hidden = true; };
 G.showStart = () => {
   const list = G.cities(); $('start').hidden = false;
-  $('cityList').innerHTML = list.length ? '<label>🏙️ My cities</label>' + list.map(c =>
+  $('citiesBtn').hidden = !list.length; $('citiesBtn').textContent = `🏙️ My cities (${list.length})`;
+  if (!list.length) G.ui.closeCities();
+  $('cityList').innerHTML = list.map(c =>
     `<div class="cityRow"><button class="big cityGo" data-id="${esc(c.id)}"><b>${c.id === G.cityId ? '▶ ' : ''}${esc(c.name)}</b>` +
     `<small>👥 ${G.fmt(c.pop || 0)} · 💲${G.fmt(c.money || 0)} · Year ${Math.floor((c.day || 0) / 360) + 1}${c.scn ? ' · 🏆' : ''}${SIZE_NAMES[c.N] ? ' · ' + SIZE_NAMES[c.N] : ''}</small></button>` +
-    `<button class="big cityDel" data-id="${esc(c.id)}" data-act="del" title="Delete ${esc(c.name)}">🗑️</button></div>`).join('') : '';
-  $('newBtn').textContent = list.length ? '🏗️ Build another city' : '🏗️ Build a new city';
+    `<button class="big cityDel" data-id="${esc(c.id)}" data-act="del" title="Delete ${esc(c.name)}">🗑️</button></div>`).join('');
+  setupOpen(false);
   G.emit('showStart');
 };
 G.on('begin', () => { $('start').hidden = true; });

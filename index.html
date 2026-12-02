@@ -81,11 +81,26 @@
   #catpop:not([hidden]) ~ #tip { display: none; }
   .card { position: relative; }
   .card.wide { width: min(720px, 94vw); }
-  .card .x { position: absolute; right: 12px; top: 12px; }
+  /* close button that stays in the top corner while the window scrolls */
+  .card .x { position: sticky; top: 0; float: right; z-index: 3; width: 36px; height: 36px; padding: 0; margin: -8px -10px 0 10px;
+    border-radius: 50%; font-size: 16px; background: #26304a; border-color: rgba(255,255,255,.18); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  .card .x:hover { background: #33405f; }
   .card .row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed rgba(255,255,255,.08); }
   .card select, .card input[type=range] { width: 100%; }
-  #cityList:empty { display: none; }
-  #cityList { margin: 10px 0 4px; max-height: 38vh; overflow-y: auto; }
+  /* My cities drawer (slides in from the left) */
+  #cityDrawer { position: fixed; inset: 0; z-index: 13; background: rgba(5,8,16,.55); }
+  #cityDrawer[hidden] { display: none; }
+  #cityDrawer .dwr { position: absolute; left: 0; top: 0; bottom: 0; width: min(380px, 90vw); background: #161d2e; border-right: 1px solid var(--line);
+    box-shadow: 12px 0 40px rgba(0,0,0,.5); padding: 0 16px 16px; overflow-y: auto; animation: dwrIn .22s ease-out;
+    padding-left: calc(16px + env(safe-area-inset-left, 0px)); }
+  @keyframes dwrIn { from { transform: translateX(-100%); } }
+  #cityDrawer .dhead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: #161d2e; padding: calc(14px + env(safe-area-inset-top, 0px)) 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  #cityDrawer .dhead h2 { margin: 0; font-size: 20px; }
+  #cityDrawer .dhead .x { width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 16px; background: #26304a; }
+  #cityList { display: grid; gap: 4px; }
+  #cityList .big { width: 100%; padding: 11px; font-size: 16px; font-weight: 700; }
+  #cityList .cityDel { width: 48px; }
   .cityRow { display: flex; gap: 6px; }
   .cityRow .cityGo { flex: 1; text-align: left; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .cityRow .cityGo b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -108,6 +123,7 @@
   ::-webkit-scrollbar-corner { background: transparent; }
   #tools, #catpop .catrow, #top { scrollbar-width: none; }
   #tools::-webkit-scrollbar, #catpop .catrow::-webkit-scrollbar, #top::-webkit-scrollbar { display: none; }
+  #newSetup[hidden], #startMain[hidden] { display: none; }
   #startExtra:empty { display: none; }
   #startExtra { display: grid; gap: 8px; margin-bottom: 8px; }
   #topExtra:empty { display: none; }
@@ -165,6 +181,7 @@
 
 <div id="menu" class="modal" hidden>
   <div class="card">
+    <button class="x" id="mX" title="Close">✕</button>
     <h2>☰ Menu</h2>
     <button class="big" id="mSave">💾 Save city</button>
     <button class="big" id="mHelp">❓ How to play</button>
@@ -176,6 +193,7 @@
 
 <div id="help" class="modal" hidden>
   <div class="card">
+    <button class="x" id="hX" title="Close">✕</button>
     <h2>❓ How to play</h2>
     <div class="htabs" role="tablist">
       <button class="on" data-h="start">🏁 Start</button><button data-h="money">💰 Money</button><button data-h="grow">🏗️ Grow</button><button data-h="fun">🎉 Fun</button><button data-h="keys">🎮 Controls</button>
@@ -193,10 +211,11 @@
       <div class="tip"><span>🪙</span><p><b>Taxes</b> fly into your money every month, and new people pay $5 when they move in.</p></div>
       <div class="tip"><span>🛡️</span><p><b>You never lose money.</b> You only spend it when you build, and it never goes below $0.</p></div>
       <div class="tip"><span>📈</span><p><b>Higher taxes</b> earn more, but fewer people move in.</p></div>
+      <div class="tip"><span>🏦</span><p><b>Bank loans</b> in 💰 Budget. Nothing is ever taken by itself: pay back whenever you like.</p></div>
       <div class="tip"><span>📜</span><p><b>Mayor's desk:</b> 📜 City Rules, 💰 Budget and 🤝 trade with neighbour towns.</p></div>
     </div>
     <div class="hpage" data-h="grow" hidden>
-      <div class="tip"><span>🏙️</span><p><b>Lots of cities.</b> ☰ Menu → My cities to switch or start a new one.</p></div>
+      <div class="tip"><span>🏙️</span><p><b>Lots of cities.</b> ☰ Menu → 🏙️ My cities opens the drawer to switch cities.</p></div>
       <div class="tip"><span>🗺️</span><p><b>Maps:</b> Classic, Island, Mountains, Desert or Snow, from Small to Huge.</p></div>
       <div class="tip"><span>⛰️</span><p><b>Land.</b> Buy the plot next door, and raise, lower or dig the ground.</p></div>
       <div class="tip"><span>🗿</span><p><b>Landmarks</b> unlock as you grow. Tourists visit and pay you.</p></div>
@@ -205,7 +224,7 @@
     </div>
     <div class="hpage" data-h="fun" hidden>
       <div class="tip"><span>🧊</span><p><b>3D mode.</b> Press 🧊 or V and spin your city around.</p></div>
-      <div class="tip"><span>🚶</span><p><b>Walk as a person.</b> In 3D tap 🚶 and walk your streets.</p></div>
+      <div class="tip"><span>🚶</span><p><b>Walk as a person.</b> In 3D tap 🚶, pick a spot on the map, and walk your streets or swim in the water. The minimap shows where you are.</p></div>
       <div class="tip"><span>📷</span><p><b>Photo mode.</b> Press 📷 or P and save a postcard.</p></div>
       <div class="tip"><span>💬</span><p><b>Citizens.</b> Inspect a home to meet people, or 🎥 follow a car.</p></div>
       <div class="tip"><span>🏆</span><p><b>Badges and challenges</b> for ⭐⭐⭐.</p></div>
@@ -216,10 +235,17 @@
       <div class="tip"><span>✋</span><p><b>Move:</b> right-drag, the ✋ tool, or WASD / arrow keys.</p></div>
       <div class="tip"><span>🔍</span><p><b>Zoom:</b> mouse wheel or pinch.</p></div>
       <div class="tip"><span>⌨️</span><p><b>Keys:</b> 1–9 and 0 pick tools, Space pauses, B bulldozes.</p></div>
-      <div class="tip"><span>🧊</span><p><b>In 3D:</b> drag or Q / E spins, R / F tilts, G walks, Shift runs.</p></div>
+      <div class="tip"><span>🧊</span><p><b>In 3D:</b> drag or Q / E spins, R / F tilts, G walks, M opens the map, Shift runs.</p></div>
       <div class="tip"><span>🔊</span><p><b>Sound button:</b> all sounds, effects only, or off.</p></div>
     </div>
     <button class="big primary" id="hClose">Got it!</button>
+  </div>
+</div>
+
+<div id="cityDrawer" hidden>
+  <div class="dwr">
+    <div class="dhead"><h2>🏙️ My cities</h2><button class="x" id="dX" title="Close">✕</button></div>
+    <div id="cityList"></div>
   </div>
 </div>
 
@@ -227,12 +253,18 @@
   <div class="card">
     <h1>🏙️ City <span>Builder</span></h1>
     <p>Lay out roads, zone homes, shops and factories, keep the lights on, and grow a hamlet into a metropolis.</p>
-    <label>Name your city</label>
-    <input id="nameIn" maxlength="24" placeholder="New Immaniville">
-    <div id="startExtra"></div>
+    <div id="newSetup" hidden>
+      <label>Name your city</label>
+      <input id="nameIn" maxlength="24" placeholder="New Immaniville">
+      <div id="startExtra"></div>
+    </div>
     <button class="big primary" id="newBtn">🏗️ Build a new city</button>
-    <div id="cityList"></div>
-    <button class="big" id="sHelp">❓ How to play</button>
+    <button class="big" id="setupBack" hidden>← Back</button>
+    <div id="startMain">
+      <div id="startMore"></div>
+      <button class="big" id="citiesBtn" hidden>🏙️ My cities</button>
+      <button class="big" id="sHelp">❓ How to play</button>
+    </div>
   </div>
 </div>
 

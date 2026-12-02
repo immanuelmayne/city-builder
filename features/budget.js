@@ -1,18 +1,20 @@
 // Budget: a 💰 top-bar window with where money comes from, separate tax rates for Homes / Shops / Factories,
-// a 12-month money chart and what you spent money on. There are no loans: money only ever goes down when the
-// player buys something. G.tax stays the average of the three rates so the core keeps working.
-// State: G.ext.budget = { tax: {R,C,I}, avg, hist: [{m, money, tax, fees, bonus, spent}],
+// a 12-month money chart, what you spent money on, and friendly loans (borrow now, repay whenever YOU choose:
+// nothing is ever taken automatically). G.tax stays the average of the three rates so the core keeps working.
+// State: G.ext.budget = { tax: {R,C,I}, avg, loans: [{amt, owe, day}], hist: [{m, money, tax, fees, bonus, spent}],
 //   spent: {cat: $} (this month), lastSpent, fees, bonus }
-// API: G.budget.rate(z), .setTax(z, v), .parts(), .open()
+// API: G.budget.rate(z), .setTax(z, v), .parts(), .borrow(amt), .repay(k), .debt(), .open(), .LOANS
 (() => {
 'use strict';
 
 const ZONES = [['R', '🏠', 'Homes'], ['C', '🏪', 'Shops'], ['I', '🏭', 'Factories']];
+const LOANS = [{ amt: 10000, owe: 11000, ms: 0 }, { amt: 25000, owe: 27500, ms: 2 }, { amt: 50000, owe: 55000, ms: 3 }];
+const MAX_LOANS = 3;
 
-const fresh = () => ({ tax: { R: G.tax, C: G.tax, I: G.tax }, avg: G.tax, hist: [], spent: {}, lastSpent: {}, fees: 0, bonus: 0, lastFees: 0, lastBonus: 0 });
+const fresh = () => ({ tax: { R: G.tax, C: G.tax, I: G.tax }, avg: G.tax, loans: [], hist: [], spent: {}, lastSpent: {}, fees: 0, bonus: 0, lastFees: 0, lastBonus: 0 });
 const st = () => (G.ext.budget ||= fresh());
 G.on('newCity', () => { G.ext.budget = fresh(); });
-G.on('load', () => { const b = st(), f = fresh(); for (const k in f) if (b[k] === undefined) b[k] = f[k]; delete b.loans; }); // old loans are forgiven
+G.on('load', () => { const b = st(), f = fresh(); for (const k in f) if (b[k] === undefined) b[k] = f[k]; });
 
 const rate = z => { const b = st(); return b.tax && b.tax[z] !== undefined ? b.tax[z] : G.tax; };
 // the core's tax buttons change G.tax: move all three rates by the same step
@@ -68,6 +70,7 @@ G.spend = (cost, why) => {
 G.on('day', () => { st().fees = G.moveIns || 0; }); // 'day' fires just before the month's money is counted
 G.on('milestone', idx => { st().bonus += idx * 1000; });
 
+const debt = () => st().loans.reduce((s, l) => s + l.owe, 0);
 G.on('month', m => {
   const b = st();
   const spent = Object.values(b.spent).reduce((s, v) => s + v, 0);
@@ -76,6 +79,27 @@ G.on('month', m => {
   b.lastSpent = b.spent; b.spent = {}; b.lastFees = b.fees; b.lastBonus = b.bonus; b.fees = 0; b.bonus = 0;
   if (open) render();
 });
+
+// ---------- loans ----------
+function borrow(amt) {
+  const L = LOANS.find(l => l.amt === amt), b = st();
+  if (!L) return false;
+  if (b.loans.length >= MAX_LOANS) { G.toast('🏦 You already have 3 loans. Pay one back first!', 'bad'); return false; }
+  if (G.msIdx < L.ms) { G.toast(`🏦 The bank lends $${G.fmt(amt)} once you are a ${G.MILESTONES[L.ms][1]}.`); return false; }
+  b.loans.push({ amt, owe: L.owe, day: G.day });
+  G.money += amt; G.updateUI();
+  G.moneyPop(`🏦 Loan +$${G.fmt(amt)}`, true); G.toast(`🏦 You borrowed $${G.fmt(amt)}. Pay back $${G.fmt(L.owe)} whenever you are ready.`, 'good');
+  if (open) render();
+  return true;
+}
+function repay(k) {
+  const b = st(), l = b.loans[k]; if (!l) return false;
+  if (!G.spend(l.owe, '🏦 Paying back loans')) return false;
+  b.loans.splice(k, 1);
+  G.toast('🎉 Loan paid back! The bank thinks you are great.', 'good'); G.beep(880, .12, 'triangle', .05);
+  if (open) render();
+  return true;
+}
 
 // ---------- window ----------
 let open = false;
@@ -86,6 +110,10 @@ css.textContent = `
 .bud .row.tot { font-weight: 700; border-bottom: none; }
 .bud .sl { display: grid; grid-template-columns: 92px 1fr 40px; align-items: center; gap: 6px; font-size: 13px; padding: 3px 0; }
 .bud .sl input { height: 32px; }
+.bud .loanbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.bud .loanbtns button { flex: 1 1 90px; min-height: 40px; }
+.bud .loan { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; }
+.bud .loan span { flex: 1; } .bud .loan button { min-height: 36px; }
 .bud small { color: var(--mut); }
 .bud svg { width: 100%; height: 90px; display: block; background: rgba(255,255,255,.04); border-radius: 10px; }`;
 document.head.appendChild(css);
@@ -130,14 +158,25 @@ function chartHtml() {
     `<polyline points="${pts}" fill="none" stroke="${up ? '#7dff9b' : '#ff7a7a'}" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` +
     `</svg><small>Last ${h.length} months: ${money(h[0])} → ${money(h[h.length - 1])}</small>`;
 }
+function loanHtml() {
+  const b = st();
+  return '<h3>🏦 Bank loans</h3><small>Borrow money now. Nothing is taken automatically: pay it back (plus a little extra) whenever you like.</small>' +
+    `<div class="loanbtns">${LOANS.map(L => `<button data-borrow="${L.amt}" ${b.loans.length >= MAX_LOANS || G.msIdx < L.ms ? 'disabled' : ''}>` +
+      `+$${G.fmt(L.amt)}${G.msIdx < L.ms ? ' 🔒' : ''}</button>`).join('')}</div>` +
+    (b.loans.length ? b.loans.map((l, k) => `<div class="loan"><span>🏦 Borrowed $${G.fmt(l.amt)} · owe <b>$${G.fmt(l.owe)}</b></span>` +
+      `<button data-repay="${k}" ${G.money < l.owe ? 'disabled' : ''}>Pay back</button></div>`).join('') +
+      row('Money minus what you owe', money(G.money - debt()), 'tot') : '');
+}
 function render() {
   open = true;
   const card = G.ui.modal('budget', '💰 Budget',
-    `<div class="bud"><div id="bud-in">${incomeHtml()}</div>${taxHtml()}${chartHtml()}${spentHtml()}` +
+    `<div class="bud"><div id="bud-in">${incomeHtml()}</div>${taxHtml()}${chartHtml()}${spentHtml()}${loanHtml()}` +
     `<button class="big primary" data-close="1">Done</button></div>`, { onClose: () => { open = false; } });
   card.onclick = e => {
     const t = e.target && e.target.closest && e.target.closest('button'); if (!t || t.disabled) return;
-    if (t.dataset.close) G.ui.closeModal('budget');
+    if (t.dataset.borrow) borrow(+t.dataset.borrow);
+    else if (t.dataset.repay !== undefined) repay(+t.dataset.repay);
+    else if (t.dataset.close) G.ui.closeModal('budget');
   };
   card.oninput = e => {
     const t = e.target; if (!t || !t.dataset || !t.dataset.tax) return;
@@ -147,5 +186,10 @@ function render() {
   };
 }
 G.on('ready', () => G.ui.topButton('💰', 'Budget', render));
-G.budget = { rate, setTax, parts, open: render, spentThisMonth: () => st().spent };
+G.on('advisorTips', tips => {
+  const b = st();
+  if (b.loans.length && G.money > debt() * 2 + 5000) tips.push(['loanback', '🏦 You have lots of money now. Pay back your loan in the 💰 Budget window?']);
+});
+
+G.budget = { rate, setTax, parts, borrow, repay, debt, open: render, LOANS, spentThisMonth: () => st().spent };
 })();

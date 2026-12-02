@@ -1,4 +1,4 @@
-// Budget test:  node tests/budget.mjs
+// Budget + loans test:  node tests/budget.mjs
 import { boot, buildTestCity, runDays } from './harness.mjs';
 const { G, errors, flush } = boot();
 const fail = m => { console.error('FAIL:', m); if (errors.length) console.error(errors.slice(0, 5).join('\n---\n')); process.exit(1); };
@@ -15,17 +15,23 @@ if (Math.abs(inc - extra - (p.R + p.C + p.I)) > 1) fail(`income split wrong ${in
 // the core's tax buttons move all three
 G.tax = 9; G.recompute();
 if (B.rate('R') !== 16 || B.rate('C') !== 4 || B.rate('I') !== 7) fail('tax buttons did not shift rates ' + [B.rate('R'), B.rate('C'), B.rate('I')]);
-// no loans, and money never goes down unless the player buys something
-if (B.borrow || B.repay || B.LOANS) fail('loans still exist');
+// loans: borrow, nothing taken automatically, repay by choice
+G.msIdx = 4; const m0 = G.money;
+for (const L of B.LOANS) if (!B.borrow(L.amt)) fail('borrow ' + L.amt);
+if (B.borrow(10000)) fail('4th loan allowed');
+if (G.money !== m0 + 85000) fail('loan money not given');
+const owe = B.debt(); if (owe !== 93500) fail('debt ' + owe);
 B.open();
-let prev = G.money;
-for (let d = 0; d < 180; d++) { G.simDay(); if (G.money < prev) fail('money went down without buying: ' + prev + ' -> ' + G.money); prev = G.money; }
-// a purchase is logged as spending
-G.money += 1e4; G.spend(500, '🧪 Test purchase');
-if (!Object.keys(G.ext.budget.spent).length) fail('purchase not logged as spending');
+const mBefore = G.money;
+runDays(G, 90); flush();
+if (B.debt() !== owe) fail('loan changed by itself');
+if (G.money < mBefore) fail('money went down without spending: ' + mBefore + ' -> ' + G.money);
+G.money += 1e6; while (B.debt()) if (!B.repay(0)) fail('repay');
+const spent = G.ext.budget.spent;
+if (!Object.keys(spent).some(k => /loan/i.test(k))) fail('loan repayment not logged as spending ' + JSON.stringify(spent));
 B.open(); runDays(G, 400); B.open(); flush();
 if (G.ext.budget.hist.length !== 12) fail('history length ' + G.ext.budget.hist.length);
 G.save(); G.loadData(G.loadSave()); flush();
 if (B.rate('R') !== G.ext.budget.tax.R || G.ext.budget.hist.length !== 12) fail('budget not saved');
 if (errors.length) fail(errors.length + ' errors');
-console.log('OK  budget: tax split, no loans, money never drops, spending log, 12-month history, save/load');
+console.log('OK  budget: tax split, 3 loans + repay, spending log, 12-month history, save/load');

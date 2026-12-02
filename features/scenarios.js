@@ -205,7 +205,7 @@ function openList() {
 }
 G.on('ready', () => {
   const b = document.createElement('button'); b.className = 'big'; b.textContent = '🏆 Play a challenge'; b.onclick = openList;
-  G.ui.startOption(b);
+  G.ui.startOption(b, 'more');
   G.ui.menuButton('🏆 Challenges', openList);
 });
 

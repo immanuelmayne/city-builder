@@ -127,14 +127,23 @@ G.moneyPop = (text, good) => {
 };
 
 // ---------- sound ----------
-let AC = null, lastClick = 0;
+// One shared AudioContext (browsers only allow sound after the player has clicked or tapped).
+let AC = null, master = null, lastClick = 0;
+G.audio = () => {
+  if (!AC) {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
+    AC = new C(); master = AC.createGain(); master.gain.value = 1; master.connect(AC.destination);
+  }
+  if (AC.state === 'suspended' && AC.resume) AC.resume().catch(() => {});
+  return { ctx: AC, out: master };
+};
 G.beep = (f = 440, d = .06, type = 'square', v = .04) => {
   if (!G.sound) return;
   try {
-    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-    const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(v, AC.currentTime); g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + d);
-    o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + d + .02);
+    const a = G.audio(); if (!a) return; const ac = a.ctx;
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(v, ac.currentTime); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d);
+    o.connect(g).connect(a.out); o.start(); o.stop(ac.currentTime + d + .02);
   } catch (e) { }
 };
 G.click = () => { const n = performance.now(); if (n - lastClick > 70) { G.beep(520 + Math.random() * 120, .04, 'square', .025); lastClick = n; } };

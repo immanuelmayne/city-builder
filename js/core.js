@@ -33,6 +33,8 @@ const hooks = {}, broken = new Set();
 function report(fn, name, e) {
   if (!broken.has(fn)) { broken.add(fn); console.error(`City Builder hook "${name}" failed:`, e); }
 }
+// G.sfx(name): ask the sound pack (features/sounds.js) to play a named sound effect
+G.sfx = name => G.emit('sfx', name);
 G.on = (name, fn) => { hooks[name] = (hooks[name] || []).concat(fn); return fn; };
 G.off = (name, fn) => { const l = hooks[name]; if (l) hooks[name] = l.filter(f => f !== fn); };
 // (on/off replace the array, so a listener list never changes while it is being run)
@@ -360,7 +362,7 @@ G.monthEnd = () => {
     const bonus = G.msIdx * 1000;
     G.money += bonus;
     G.toast(`🎉 ${G.cityName} is now a ${G.MILESTONES[G.msIdx][1]}! Bonus +$${G.fmt(bonus)}`, 'good');
-    G.beep(660, .12, 'triangle', .05); setTimeout(() => G.beep(880, .18, 'triangle', .05), 120);
+    G.sfx('milestone');
     G.emit('milestone', G.msIdx);
   }
   G.emit('month', Math.floor(G.day / 30));
@@ -381,7 +383,7 @@ function collectTaxes(income) {
     G.floatText(i, `+$${G.fmt(amt)}`, '#ffd23f');
     if (G.coinTo) G.coinTo(i);
   }
-  G.beep(988, .07, 'triangle', .04); setTimeout(() => G.beep(1319, .12, 'triangle', .04), 80);
+  G.sfx('taxes');
 }
 
 let lastTipKey = '', lastTipDay = -999;
@@ -461,7 +463,7 @@ function defaultCanPlace(i, T, t) {
 let lastFail = 0;
 G.fail = (msg, quiet) => {
   if (quiet || !msg) return false;
-  if (performance.now() - lastFail > 900) { G.toast(msg, 'bad'); lastFail = performance.now(); G.beep(160, .1, 'sawtooth', .03); }
+  if (performance.now() - lastFail > 900) { G.toast(msg, 'bad'); lastFail = performance.now(); G.sfx('error'); }
   return false;
 };
 G.applyTool = (i, dragging) => {

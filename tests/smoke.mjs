@@ -1,7 +1,8 @@
 // Shared smoke test: every feature must keep this passing.  node tests/smoke.mjs
 import { boot, buildTestCity, runDays } from './harness.mjs';
 
-const { G, errors, flush } = boot();
+const { G, errors, flush, window: W } = boot();
+const localStorage = W.localStorage;
 const fail = msg => { console.error('FAIL:', msg); if (errors.length) console.error(errors.slice(0, 10).join('\n---\n')); process.exit(1); };
 if (errors.length) fail('errors while loading scripts');
 
@@ -40,6 +41,19 @@ G.recompute();
 if (G.N !== before.N || G.day !== before.day) fail('save/load lost the map or date');
 if (Math.abs(G.S.pop - before.pop) > before.pop * .02 + 5) fail(`save/load changed population ${before.pop} -> ${G.S.pop}`);
 runDays(G, 60);
+
+// many cities: a new city keeps the old one, and either can be opened again
+const firstId = G.cityId, firstDay = G.day;
+G.newCity({ name: 'Second', seed: 9 }); flush(); runDays(G, 30); G.save();
+const list = G.cities();
+if (list.length !== 2 || !list.some(c => c.id === firstId) || list[0].name !== 'Second') fail(`city list wrong: ${JSON.stringify(list.map(c => c.name))}`);
+G.loadData(G.loadSave(firstId)); flush();
+if (G.cityName !== 'Smoke' || G.day !== firstDay) fail('could not switch back to the first city');
+G.deleteCity(list[0].id);
+if (G.cities().length !== 1) fail('delete did not remove the city');
+// the old one-city save is moved into the list
+localStorage.setItem(G.SAVE_KEY, localStorage.getItem(G.cityKey(firstId)));
+if (G.cities().length !== 2 || localStorage.getItem(G.SAVE_KEY)) fail('old save was not moved into My cities');
 
 // every map type and size from the start options
 for (const type of Object.keys(G.mapGenerators)) {

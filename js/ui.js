@@ -211,20 +211,32 @@ G.initUI = () => {
   $('mClose').onclick = () => { $('menu').hidden = true; };
   $('mSave').onclick = () => { G.save(); G.toast('💾 City saved!', 'good'); $('menu').hidden = true; };
   $('mHelp').onclick = () => { $('menu').hidden = true; $('help').hidden = false; };
-  $('mNew').onclick = () => { $('menu').hidden = true; G.ui.confirm('Start a new city? Your current city will be replaced.', () => { G.playing = false; G.showStart(); }, '🆕 Start a new city'); };
+  $('mNew').onclick = () => { $('menu').hidden = true; G.save(); G.playing = false; G.showStart(); };
   $('hClose').onclick = () => { $('help').hidden = true; };
   $('sHelp').onclick = () => { $('help').hidden = false; };
-  $('newBtn').onclick = () => {
-    const go = () => G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' });
-    const d = G.loadSave();
-    if (d) G.ui.confirm(`Start over? "${d.cityName}" will be replaced.`, go, '🏗️ Build a new city'); else go();
-  };
+  $('newBtn').onclick = () => { G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' }); $('nameIn').value = ''; };
   $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });
+  $('cityList').onclick = e => {
+    const b = e.target.closest && e.target.closest('button'); if (!b) return;
+    const c = G.cities().find(x => x.id === b.dataset.id); if (!c) return;
+    if (b.dataset.act === 'del') {
+      G.ui.confirm(`Delete "${c.name}" forever? This can't be undone.`, () => { G.deleteCity(c.id); G.showStart(); }, '🗑️ Delete it');
+      return;
+    }
+    const d = G.loadSave(c.id);
+    if (!d) { G.toast(`😕 "${c.name}" could not be opened.`, 'bad'); return; }
+    $('start').hidden = true; G.loadData(d); G.toast(`👋 Welcome back to ${G.cityName}!`, 'good');
+  };
 };
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const SIZE_NAMES = { 32: 'Small', 48: 'Medium', 64: 'Large', 96: 'Huge' };
 G.showStart = () => {
-  const d = G.loadSave(); $('start').hidden = false;
-  if (d) { $('contBtn').hidden = false; $('contBtn').textContent = `▶ Continue ${d.cityName}`; $('contBtn').onclick = () => { $('start').hidden = true; G.loadData(d); }; }
-  else $('contBtn').hidden = true;
+  const list = G.cities(); $('start').hidden = false;
+  $('cityList').innerHTML = list.length ? '<label>🏙️ My cities</label>' + list.map(c =>
+    `<div class="cityRow"><button class="big cityGo" data-id="${esc(c.id)}"><b>${c.id === G.cityId ? '▶ ' : ''}${esc(c.name)}</b>` +
+    `<small>👥 ${G.fmt(c.pop || 0)} · 💲${G.fmt(c.money || 0)} · Year ${Math.floor((c.day || 0) / 360) + 1}${c.scn ? ' · 🏆' : ''}${SIZE_NAMES[c.N] ? ' · ' + SIZE_NAMES[c.N] : ''}</small></button>` +
+    `<button class="big cityDel" data-id="${esc(c.id)}" data-act="del" title="Delete ${esc(c.name)}">🗑️</button></div>`).join('') : '';
+  $('newBtn').textContent = list.length ? '🏗️ Build another city' : '🏗️ Build a new city';
   G.emit('showStart');
 };
 G.on('begin', () => { $('start').hidden = true; });

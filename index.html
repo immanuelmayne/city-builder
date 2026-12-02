@@ -84,6 +84,13 @@
   .card .x { position: absolute; right: 12px; top: 12px; }
   .card .row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed rgba(255,255,255,.08); }
   .card select, .card input[type=range] { width: 100%; }
+  #cityList:empty { display: none; }
+  #cityList { margin: 10px 0 4px; max-height: 38vh; overflow-y: auto; }
+  .cityRow { display: flex; gap: 6px; }
+  .cityRow .cityGo { flex: 1; text-align: left; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .cityRow .cityGo b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cityRow .cityGo small { font-weight: 400; font-size: 12px; opacity: .8; }
+  .cityRow .cityDel { width: 48px; flex: none; }
   #startExtra:empty { display: none; }
   #startExtra { display: grid; gap: 8px; margin-bottom: 8px; }
   #topExtra:empty { display: none; }
@@ -143,7 +150,7 @@
     <button class="big" id="mSave">💾 Save city</button>
     <button class="big" id="mHelp">❓ How to play</button>
     <div id="menuExtra"></div>
-    <button class="big" id="mNew">🆕 Start a new city</button>
+    <button class="big" id="mNew">🏙️ My cities</button>
     <button class="big primary" id="mClose">Back to my city</button>
   </div>
 </div>
@@ -158,6 +165,7 @@
       <li><b>Water.</b> Buildings can't grow past level 1 without a 💧 Water Tower.</li>
       <li><b>Happy people</b> like 🌳 parks, trees, water views, 🚓 police, 🚒 fire stations and 🏫 schools, and hate factory pollution. Happier land grows taller buildings.</li>
       <li><b>Money.</b> You're the mayor, so the taxes are yours! New residents pay $5 each when they move in, and 🪙 taxes fly into your money every month. You only spend money when you build something, and it never goes below $0. Raising taxes earns more but slows growth.</li>
+      <li><b>🏙️ Lots of cities.</b> Build as many cities as you like. ☰ Menu → 🏙️ My cities saves this one and lets you switch to another or build a new one. Your cities are saved in this browser.</li>
       <li><b>Maps.</b> On the start screen pick 🌳 Classic, 🏝️ Island, ⛰️ Mountains, 🏜️ Desert or ❄️ Snow, and a size from Small to Huge. Roads and zones can't go on steep hills.</li>
       <li><b>⛰️ Land.</b> You start with the middle of the map. 🗺️ Buy Land buys the plot next door. Raise, Lower, Level, Dig water and Fill water shape the ground.</li>
       <li><b>🗿 Landmarks.</b> Grow your city to unlock giant wonders like the Stadium, Airport and Space Tower. Tourists come to visit and pay you every month.</li>
@@ -183,7 +191,7 @@
     <input id="nameIn" maxlength="24" placeholder="New Immaniville">
     <div id="startExtra"></div>
     <button class="big primary" id="newBtn">🏗️ Build a new city</button>
-    <button class="big" id="contBtn" hidden></button>
+    <div id="cityList"></div>
     <button class="big" id="sHelp">❓ How to play</button>
   </div>
 </div>

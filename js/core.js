@@ -523,29 +523,72 @@ G.earn = (amount, i = -1, label) => {
 };
 
 // ---------- save / load ----------
-G.SAVE_KEY = 'city-builder-save-v1';
+// Many cities: each city has its own slot (city-builder-city-<id>) and a small list (city-builder-cities)
+// with the name, people, date and money shown on the start screen. G.cityId is the city being played.
+G.SAVE_KEY = 'city-builder-save-v1'; // the old one-city save; moved into a slot the first time the game opens
+G.CITIES_KEY = 'city-builder-cities';
+G.cityKey = id => 'city-builder-city-' + id;
+G.cityId = null;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const readList = () => { try { const l = JSON.parse(localStorage.getItem(G.CITIES_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+const writeList = l => { try { localStorage.setItem(G.CITIES_KEY, JSON.stringify(l)); } catch (e) { } };
+G.cities = () => {
+  try { // move the old one-city save into the list
+    const old = localStorage.getItem(G.SAVE_KEY);
+    if (old) {
+      const d = JSON.parse(old), id = newId();
+      if (d && d.tiles) {
+        localStorage.setItem(G.cityKey(id), old);
+        writeList([...readList(), { id, name: d.cityName, pop: 0, day: d.day, money: d.money, N: d.N || 48, t: Date.now() }]);
+      }
+      localStorage.removeItem(G.SAVE_KEY);
+    }
+  } catch (e) { }
+  return readList().sort((a, b) => b.t - a.t);
+};
+G.deleteCity = id => {
+  try { localStorage.removeItem(G.cityKey(id)); } catch (e) { }
+  writeList(readList().filter(c => c.id !== id));
+  if (G.cityId === id) { G.cityId = null; G.playing = false; }
+};
 const TYPES_V1 = ['', 'road', 'R', 'C', 'I', 'park', 'power', 'water', 'police', 'fire', 'school', 'rubble'];
 G.serialize = () => {
-  const d = { v: 2, cityName: G.cityName, money: G.money, day: G.day, tax: G.tax, msIdx: G.msIdx, cam: G.cam, N: G.N, opts: G.opts,
+  const d = { v: 2, id: G.cityId, cityName: G.cityName, money: G.money, day: G.day, tax: G.tax, msIdx: G.msIdx, cam: G.cam, N: G.N, opts: G.opts,
     tiles: G.map.map(t => [t.water ? 1 : 0, t.tree ? 1 : 0, t.b, t.lvl, Math.round(t.v * 100), t.fire, t.h || 0, t.p]),
     owned: G.owned.every(v => v) ? null : Array.from(G.owned).join(''), ext: G.ext };
   G.emit('save', d);
   return d;
 };
 G.save = () => {
-  if (!G.playing) return;
-  try { localStorage.setItem(G.SAVE_KEY, JSON.stringify(G.serialize())); } catch (e) { console.warn('save failed', e); }
+  if (!G.playing) return false;
+  if (!G.cityId) G.cityId = newId();
+  const id = G.cityId;
+  try { localStorage.setItem(G.cityKey(id), JSON.stringify(G.serialize())); }
+  catch (e) {
+    console.warn('save failed', e);
+    G.toast('💾 There is no room to save. Delete an old city from 🏙️ My cities.', 'bad');
+    return false;
+  }
+  const l = readList().filter(c => c.id !== id);
+  l.push({ id, name: G.cityName, pop: G.S.pop, day: G.day, money: G.money, N: G.N, scn: !!(G.ext.scenario && G.ext.scenario.id), t: Date.now() });
+  writeList(l);
+  return true;
 };
-G.loadSave = () => {
+G.loadSave = id => { // the city with this id, or the one being played, or the most recent one
   try {
-    const d = JSON.parse(localStorage.getItem(G.SAVE_KEY));
+    id = id || G.cityId || (G.cities()[0] || {}).id;
+    if (!id) return null;
+    const d = JSON.parse(localStorage.getItem(G.cityKey(id)));
     if (!d || !d.tiles) return null;
+    d.id = id;
     if (d.v === 1) { d.N = 48; d.tiles = d.tiles.map(a => [a[0], a[1], TYPES_V1[a[2]] || '', a[3], a[4], a[5], 0, -1]); d.v = 2; }
     return d.v === 2 && d.tiles.length === d.N * d.N ? d : null;
   } catch (e) { return null; }
 };
 G.loadData = d => {
+  if (G.playing && G.cityId && G.cityId !== d.id) G.save(); // keep the city you were playing
   G.allocMaps(d.N);
+  G.cityId = d.id || newId();
   G.cityName = d.cityName; G.money = d.money; G.day = d.day; G.tax = d.tax; G.msIdx = d.msIdx || 0; G.opts = d.opts || {};
   G.map = d.tiles.map(a => Object.assign(G.newTile(Math.min(99, a[4]) / 100), { water: !!a[0], tree: !!a[1], b: a[2] || '', lvl: a[3], fire: a[5] || 0, h: a[6] || 0, p: a[7] ?? -1 }));
   if (d.owned) for (let i = 0; i < G.N * G.N; i++) G.owned[i] = d.owned.charCodeAt(i) === 49 ? 1 : 0;
@@ -557,6 +600,8 @@ G.loadData = d => {
 G.newCity = (opts = {}) => {
   opts = Object.assign({ name: 'New Immaniville', seed: (Math.random() * 1e9) | 0, size: 48, mapType: 'classic' }, opts);
   opts = G.filter('newCityOpts', opts);
+  if (G.playing) G.save(); // keep the city you were playing
+  G.cityId = newId();
   G.opts = opts; G.ext = {};
   G.allocMaps(opts.size);
   G.cityName = opts.name.slice(0, 24); G.money = 25000; G.day = G.START_DAY; G.tax = 9; G.msIdx = 0; G.acc = 0; G.moveIns = 0;

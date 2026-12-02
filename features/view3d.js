@@ -338,13 +338,22 @@ function upload(vbo, data, count, usage) { gl.bindBuffer(gl.ARRAY_BUFFER, vbo); 
 function dynamicParts(dt) {
   // cars: run every sprite's draw with G.drawCar swapped for a recorder (other 2D sprites draw off-screen)
   const list = []; G.emit('sprites', list);
-  const cars = [], od = G.drawCar, ctx = G.ctx;
+  const cars = [], vans = [], od = G.drawCar, ov = G.drawVehicle, ctx = G.ctx;
   G.drawCar = (a, b, p, color) => { cars.push([a, b, p, color]); };
+  G.drawVehicle = (...a) => { vans.push(a); };
   ctx.save(); ctx.setTransform(1, 0, 0, 1, -1e5, -1e5);
   for (const s of list) { try { s.draw(); } catch (e) { } }
-  ctx.restore(); G.drawCar = od;
+  ctx.restore(); G.drawCar = od; G.drawVehicle = ov;
   B = mk();
   const N = G.N;
+  // buses and train wagons sit right on their road / track
+  for (const [gx, gy, h, dx, dy, L, Wd, H, rgb, glass] of vans) {
+    const i = Math.round(gy) * N + Math.round(gx); if (!G.map[i]) continue;
+    const t = G.map[i], y = (t.water ? groundY(i) + (t.b === 'road' ? .14 : 0) : groundY(i)) + .02;
+    const x = gx + .5, z = gy + .5, w = Math.abs(dx) > 0 ? L * 2 : Wd * 2, d = Math.abs(dx) > 0 ? Wd * 2 : L * 2, hh = H * PX;
+    box(x, z, w, d, y, hh, rgb);
+    if (glass) box(x, z, w * 1.02, d * 1.02, y + hh * .5, hh * .32, G.light.night ? [255, 216, 119] : glass);
+  }
   for (const [a, b, p, col] of cars) {
     if (!G.map[a] || !G.map[b]) continue;
     const ax = a % N, az = (a / N) | 0, bx = b % N, bz = (b / N) | 0, dx = bx - ax, dz = bz - az;

@@ -68,7 +68,9 @@ G.dateText = () => `${G.MONTHS[Math.floor(G.day / 30) % 12]} ${G.day % 30 + 1}, 
 G.RES = [0, 12, 40, 110]; G.CJOB = [0, 8, 25, 60]; G.IJOB = [0, 12, 30, 70];
 G.MAXLVL = 3;
 G.MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-G.SPEEDS = [0, 1, 3, 8]; G.DAY_SEC = 0.5;
+G.SPEEDS = [0, 1, 3, 8]; G.DAY_SEC = 12; // one day = one full day/night cycle
+// time of day 0..24: each new day starts at sunrise (6 AM)
+G.hour = () => (6 + Math.min(1, Math.max(0, G.acc / G.DAY_SEC)) * 24) % 24;
 G.MOVE_IN_FEE = 5;
 G.START_DAY = 90; // new cities start on Apr 1 (spring), Year 1
 G.LVNAMES = { R: ['Zoned lot', 'Cottage', 'Townhouse', 'Apartment Tower'], C: ['Zoned lot', 'Corner Shop', 'Office Block', 'Skyscraper'],
@@ -261,9 +263,20 @@ G.levelCap = (t, i) => {
   return G.filter('levelCap', cap, t, i);
 };
 
+// buildings grow 24 times a day (once every game hour), so cities build fast
+G.GROW_PER_DAY = 24;
+G.growTick = () => { G.recompute(); G.grow(); G.recompute(); };
 G.simDay = () => {
   G.day++;
   G.recompute();
+  G.grow();
+  G.fires();
+  G.emit('day', G.day);
+  if (G.day % 30 === 0) G.monthEnd();
+  G.recompute();
+  G.emit('afterDay', G.day);
+};
+G.grow = () => {
   const S = G.S, map = G.map, near = G.near;
   const dem = { R: S.demR, C: S.demC, I: S.demI };
   for (let i = 0; i < G.N * G.N; i++) {
@@ -284,11 +297,6 @@ G.simDay = () => {
       G.setLevel(i, t.lvl - 1);
     }
   }
-  G.fires();
-  G.emit('day', G.day);
-  if (G.day % 30 === 0) G.monthEnd();
-  G.recompute();
-  G.emit('afterDay', G.day);
 };
 
 // change a zone's level (pays the move-in fee for new residents)

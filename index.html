@@ -39,8 +39,9 @@
     padding: 6px; overflow-x: auto; }
   .tool { flex: 0 0 auto; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border-radius: 10px; }
   .tool .ic { font-size: 22px; line-height: 1.1; }
-  .tool .nm { font-size: 11px; white-space: nowrap; }
-  .tool .ct { font-size: 10px; color: var(--mut); }
+  .tool .nm { font-size: 11px; line-height: 1.15; text-align: center; max-width: 100%; overflow: hidden; overflow-wrap: break-word;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tool .ct { font-size: 10px; color: var(--mut); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tool.on .ct { color: #333; }
   #tip { position: fixed; left: 50%; transform: translateX(-50%); bottom: 96px; background: var(--panel); border: 1px solid var(--line);
     padding: 5px 12px; border-radius: 10px; font-size: 13px; color: var(--mut); white-space: nowrap; pointer-events: none; max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }

@@ -18,7 +18,7 @@ const maxC = Math.max(...roads.map(i => T.cong[i]));
 ok(maxC > 0, 'congestion computed');
 // cars spawn at rush hour and follow real paths
 G.setSpeed(1);
-G.day = Math.ceil(G.day / 24) * 24 + 19; G.acc = 0; // ~07:00
+G.acc = G.DAY_SEC / 24; // 07:00
 ok(T.rush().amt === 1, `rush hour (hour ${T.hour().toFixed(1)})`);
 for (let k = 0; k < 120; k++) { G.emit('frame', .05); }
 ok(T.cars.length > 20, `cars on the road at rush hour (${T.cars.length})`);
@@ -102,7 +102,7 @@ ok(ch.total > 0 && ch.rows.length > 0, 'chatter tallies thoughts');
 G.citizens.openChatter();
 ok(G.$('m-chatter') && G.$('m-chatter')._html !== undefined, 'chatter window');
 // click a car -> card -> follow
-G.day = Math.ceil(G.day / 24) * 24 + 19; G.acc = 0;
+G.acc = G.DAY_SEC / 24;
 for (let k = 0; k < 80; k++) G.emit('frame', .05);
 const car = T.cars[0]; ok(car, 'a car to click');
 const [wx, wy] = T.carWorld(car), s = G.w2s(wx, wy - 3);
@@ -114,7 +114,7 @@ G.ask('key', { key: 'Escape' });
 ok(!G.citizens.following(), 'Esc stops following');
 for (let k = 0; k < 24; k++) { G.day++; G.draw(.05); }
 // pedestrians on shopping streets at midday
-G.day = Math.ceil(G.day / 24) * 24; G.acc = 0; G.simDay(); G.day = Math.ceil(G.day / 24) * 24; G.draw(.05);
+G.acc = G.DAY_SEC / 4; G.simDay(); G.draw(.05); // noon
 for (let k = 0; k < 60; k++) { G.emit('frame', .05); G.draw(.01); }
 ok(G.citizens.walkers().length > 0, `people walk on busy streets (${G.citizens.walkers().length})`);
 
@@ -136,7 +136,7 @@ const rb = [], cl = [], core = [];
 for (let k = 0; k < 9; k++) { T.markDirty(); T.update(); rb.push(T.workMs); T.update(); cl.push(T.workMs); const t = performance.now(); G.recompute(); core.push(performance.now() - t); }
 console.log(`  daily traffic: ${med(cl).toFixed(1)} ms (rebuild ${med(rb).toFixed(1)} ms, at most every 2 days) vs core recompute ${med(core).toFixed(1)} ms`);
 ok(med(rb) < med(core) * .4 && med(cl) < med(core) * .15, 'daily traffic work is small next to the core recompute');
-G.setSpeed(3); G.day = Math.ceil(G.day / 24) * 24 + 19; G.acc = 0;
+G.setSpeed(3); G.acc = G.DAY_SEC / 24;
 for (let k = 0; k < 60; k++) G.emit('frame', .05);
 const t0 = performance.now(); const F = 100;
 for (let k = 0; k < F; k++) { G.emit('frame', .016); }

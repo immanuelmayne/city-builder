@@ -482,7 +482,7 @@ G.draw = dt => {
 G.drawFx = dt => { drawFloaters(dt); drawCoins(dt); }; // "+$" numbers and flying coins, in screen coords
 // light for this moment of the day (also used by 3D mode)
 G.calcLight = () => {
-  const cyc = ((G.day + G.acc / G.DAY_SEC) / 24) % 1;
+  const cyc = (G.hour() - 12) / 24; // 0 = noon
   let f = G.dayCycle ? G.clamp(.5 + Math.cos(cyc * Math.PI * 2) * .95, 0, 1) : 1;
   f = G.filter('dayFactor', f);
   const L = G.filter('light', .4 + .6 * f);

@@ -176,8 +176,8 @@ function pathFor(h, g) {
   return path;
 }
 
-// time of day: hour 0..24 from the day/night cycle (cyc 0 = noon)
-T.hour = () => ((((G.day + G.acc / G.DAY_SEC) / 24) % 1) * 24 + 12) % 24;
+// time of day: hour 0..24 (each day starts at 6 AM)
+T.hour = () => G.hour();
 function rush() {
   const h = T.hour();
   if (h >= 6.5 && h < 9.5) return { amt: 1, work: .88 };

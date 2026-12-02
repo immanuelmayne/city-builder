@@ -1,0 +1,211 @@
+// City Builder UI: top stats, toolbar (with category pop-ups), info panel, toasts, windows, menu, start screen, sound.
+// For features:
+//   G.ui.modal(id, title, html | element, { wide, onClose }) -> the card element (re-uses one window per id)
+//   G.ui.closeModal(id)
+//   G.ui.menuButton(label, fn)          adds a button to the ☰ menu
+//   G.ui.topButton(icon, title, fn)     adds a small button to the top bar, returns it
+//   G.ui.startOption(html | element)    adds controls to the new-city start screen (read them in G.filter('newCityOpts'))
+//   G.toast(msg, 'good' | 'bad' | '')   G.moneyPop(text, good)
+//   G.filter('infoRows', rows, i)       add [label, value] rows to the Inspect panel
+//   G.emit('updateUI')                  after the top bar refreshes
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+G.$ = $;
+G.ui = {};
+
+// ---------- toolbar ----------
+let openCat = '';
+G.buildToolbar = () => {
+  const bar = $('tools'); bar.innerHTML = '';
+  const main = G.tools.filter(t => !t.cat && G.toolUnlocked(t) && t.id !== 'pan');
+  const cats = Object.keys(G.CATS).filter(c => G.tools.some(t => t.cat === c));
+  const add = (el) => bar.appendChild(el);
+  const btn = (icon, name, sub, on, fn, title, locked) => {
+    const b = document.createElement('button'); b.className = 'tool' + (on ? ' on' : '') + (locked ? ' locked' : '');
+    b.innerHTML = `<span class="ic">${icon}</span><span class="nm">${name}</span><span class="ct">${sub || '&nbsp;'}</span>`;
+    b.title = title || name; b.onclick = fn; return b;
+  };
+  main.forEach(t => add(btn(t.icon, t.name, t.cost ? '$' + G.fmt(t.cost) : '', G.tool === t.id, () => G.setTool(t.id), t.name + (t.key ? ` (${t.key})` : ''))));
+  for (const c of cats) {
+    const C = G.CATS[c], active = G.TOOL[G.tool] && G.TOOL[G.tool].cat === c;
+    const cur = active ? G.TOOL[G.tool] : null;
+    add(btn(cur ? cur.icon : C.icon, C.name, cur ? cur.name : '▲', active || openCat === c, () => { openCat = openCat === c ? '' : c; G.buildToolbar(); }));
+  }
+  const pan = G.TOOL.pan; if (pan) add(btn(pan.icon, pan.name, '', G.tool === 'pan', () => G.setTool('pan')));
+  const pop = $('catpop');
+  if (openCat && G.CATS[openCat]) {
+    pop.innerHTML = `<div class="cattitle">${G.CATS[openCat].icon} ${G.CATS[openCat].name}</div>`;
+    const row = document.createElement('div'); row.className = 'catrow';
+    for (const t of G.tools.filter(t => t.cat === openCat)) {
+      const un = G.toolUnlocked(t);
+      row.appendChild(btn(t.icon, t.name, un ? (t.cost ? '$' + G.fmt(t.cost) : '') : '🔒', G.tool === t.id,
+        () => { if (!un) { G.toast(`🔒 ${t.name}: ${t.lockedReason || 'not unlocked yet.'}`); return; } openCat = ''; G.setTool(t.id); },
+        un ? t.name : `${t.name} — ${t.lockedReason || 'locked'}`, !un));
+    }
+    pop.appendChild(row); pop.hidden = false;
+  } else pop.hidden = true;
+};
+G.on('toolsChanged', () => { if ($('tools')) G.buildToolbar(); });
+G.setTool = id => {
+  if (!G.TOOL[id]) id = 'inspect';
+  G.tool = id;
+  G.buildToolbar();
+  const T = G.TOOL[id];
+  $('tip').innerHTML = `<b>${T.icon} ${T.name}</b>${T.cost ? ' · $' + G.fmt(T.cost) : ''} — ${T.tip || ''}`;
+  G.canvas.style.cursor = id === 'pan' ? 'grab' : 'crosshair';
+  if (id !== 'inspect') { G.sel = -1; G.renderInfo(); }
+  G.emit('toolChanged', id);
+};
+
+G.setSpeed = s => { G.speed = s; document.querySelectorAll('#speeds button').forEach(b => b.classList.toggle('on', +b.dataset.s === s)); };
+function setBar(el, d) {
+  const h = Math.abs(d) * 50;
+  el.style.height = h + '%'; el.style.top = d >= 0 ? (50 - h) + '%' : '50%';
+  el.style.background = d >= 0 ? '#5fdc79' : '#ff6b6b';
+}
+G.flowEstimate = () => {
+  const S = G.S;
+  return Math.round(G.filter('income', (S.pop * 4 + (S.cj + S.ij) * 3) * G.tax / 100)) - Math.round(G.filter('expenses', S.roads * .3 + S.upkeep));
+};
+G.updateUI = () => {
+  const S = G.S;
+  $('cityName').textContent = G.cityName;
+  $('cityTitle').textContent = G.MILESTONES[G.msIdx][1];
+  $('money').textContent = '$' + G.fmt(G.money); $('money').className = G.money < 0 ? 'neg' : '';
+  const flow = G.flowEstimate();
+  $('flow').textContent = `${flow >= 0 ? '+' : '−'}$${G.fmt(Math.abs(flow))}/mo`; $('flow').className = flow >= 0 ? 'pos' : 'neg';
+  $('pop').textContent = G.fmt(S.pop);
+  $('happy').textContent = Math.round(S.happy) + '%';
+  $('jobs').textContent = G.fmt(S.cj + S.ij);
+  $('powerS').textContent = `${G.fmt(S.pUse)}/${G.fmt(S.pSup)}`; $('powerS').className = S.noPow ? 'neg' : '';
+  $('waterS').textContent = `${G.fmt(S.wUse)}/${G.fmt(S.wSup)}`; $('waterS').className = S.noWat ? 'neg' : '';
+  $('date').textContent = G.dateText();
+  $('tax').textContent = G.tax + '%';
+  setBar($('dR'), S.demR); setBar($('dC'), S.demC); setBar($('dI'), S.demI);
+  G.emit('updateUI');
+};
+G.on('afterDay', () => { G.updateUI(); if (G.sel >= 0) G.renderInfo(); });
+
+// ---------- inspect panel ----------
+G.renderInfo = () => {
+  const box = $('info');
+  if (G.sel < 0 || G.sel >= G.N * G.N) { box.hidden = true; return; }
+  const i = G.sel, t = G.map[i], [gx, gy] = G.xy(i), def = G.buildings[t.b];
+  const yes = v => v ? '✅' : '❌';
+  let rows = [];
+  if (t.b === 'R') rows.push(['Residents', G.residents(t)]);
+  if (t.b === 'C' || t.b === 'I') rows.push(['Jobs', G.jobsOf(t)]);
+  if (G.isZone(t.b)) {
+    rows.push(['Road nearby', yes(G.near[i])], ['Power', yes(t.pow)], ['Water', yes(t.wat)], ['Can grow to', `level ${G.levelCap(t, i)}`]);
+  } else if (def) {
+    if (def.supplies && def.supplies.power) rows.push(['Makes', def.supplies.power + ' power']); else if (def.power) rows.push(['Power', yes(t.pow)]);
+    if (def.supplies && def.supplies.water) rows.push(['Makes', def.supplies.water + ' water']);
+    if (def.upkeep) rows.push(['Upkeep', '$' + G.fmt(G.filter('upkeep', def.upkeep, t.b, i)) + '/mo']);
+  }
+  if (!t.water) rows.push(['Land value', Math.round(G.des[i] * 100) + '%'], ['Pollution', Math.max(0, G.pol[i]).toFixed(1)]);
+  if (t.h) rows.push(['Height', t.h]);
+  rows.push(['Police / Fire / School', `${G.cov.police[i] ? '🚓' : '·'} ${G.cov.fire[i] ? '🚒' : '·'} ${G.cov.school[i] ? '🏫' : '·'}`]);
+  if (t.fire) rows.push(['Status', '🔥 On fire!']);
+  if (!G.owned[i]) rows.push(['Owner', 'Not yours yet']);
+  rows = G.filter('infoRows', rows, i);
+  box.innerHTML = `<button class="x" id="infoX">✕</button><h3>${G.nameOf(t)}</h3>` + rows.map(r => `<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('') +
+    `<div class="row"><span>Tile</span><b>${gx}, ${gy}</b></div>`;
+  box.hidden = false;
+  $('infoX').onclick = () => { G.sel = -1; G.renderInfo(); };
+};
+
+// ---------- toasts ----------
+G.toast = (msg, kind = '') => {
+  const el = document.createElement('div'); el.className = 'toast ' + kind; el.textContent = msg;
+  const box = $('toasts'); box.appendChild(el); while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => el.remove(), 4500);
+};
+G.moneyPop = (text, good) => {
+  const el = document.createElement('div'); el.className = 'mpop ' + (good ? 'pos' : 'neg'); el.textContent = text;
+  const r = $('money').getBoundingClientRect(); el.style.left = r.left + 'px'; el.style.top = (r.bottom + 4) + 'px';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 3000);
+};
+
+// ---------- sound ----------
+let AC = null, lastClick = 0;
+G.beep = (f = 440, d = .06, type = 'square', v = .04) => {
+  if (!G.sound) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(v, AC.currentTime); g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + d);
+    o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + d + .02);
+  } catch (e) { }
+};
+G.click = () => { const n = performance.now(); if (n - lastClick > 70) { G.beep(520 + Math.random() * 120, .04, 'square', .025); lastClick = n; } };
+
+// ---------- windows ----------
+G.ui.modal = (id, title, content, o = {}) => {
+  let m = $('m-' + id);
+  if (!m) {
+    m = document.createElement('div'); m.className = 'modal'; m.id = 'm-' + id;
+    m.innerHTML = `<div class="card${o.wide ? ' wide' : ''}"><button class="x mx">✕</button><h2></h2><div class="body"></div></div>`;
+    m.addEventListener('pointerdown', e => { if (e.target === m) G.ui.closeModal(id); });
+    m.querySelector('.mx').onclick = () => G.ui.closeModal(id);
+    document.body.appendChild(m);
+  }
+  m._onClose = o.onClose;
+  m.querySelector('h2').textContent = title;
+  const body = m.querySelector('.body');
+  if (typeof content === 'string') body.innerHTML = content; else { body.innerHTML = ''; if (content) body.appendChild(content); }
+  m.hidden = false;
+  return m.querySelector('.card');
+};
+G.ui.closeModal = id => { const m = $('m-' + id); if (m && !m.hidden) { m.hidden = true; if (m._onClose) m._onClose(); } };
+G.ui.menuButton = (label, fn) => {
+  const b = document.createElement('button'); b.className = 'big'; b.textContent = label;
+  b.onclick = () => { $('menu').hidden = true; fn(); };
+  $('menuExtra').appendChild(b); return b;
+};
+G.ui.topButton = (icon, title, fn) => {
+  const b = document.createElement('button'); b.textContent = icon; b.title = title; b.onclick = fn;
+  $('topExtra').appendChild(b); return b;
+};
+G.ui.startOption = content => {
+  const box = $('startExtra');
+  if (typeof content === 'string') box.insertAdjacentHTML('beforeend', content); else box.appendChild(content);
+};
+
+// ---------- overlay select ----------
+function buildOverlays() {
+  const sel = $('overlay'); sel.innerHTML = '<option value="">🗺️ Normal view</option>' + G.overlays.map(o => `<option value="${o.id}">${o.label}</option>`).join('');
+  sel.value = G.overlay;
+}
+G.on('overlaysChanged', () => { if ($('overlay')) buildOverlays(); });
+
+// ---------- wiring ----------
+G.initUI = () => {
+  buildOverlays();
+  document.querySelectorAll('#speeds button').forEach(b => b.onclick = () => G.setSpeed(+b.dataset.s));
+  $('taxUp').onclick = () => { G.tax = Math.min(20, G.tax + 1); G.recompute(); G.updateUI(); };
+  $('taxDn').onclick = () => { G.tax = Math.max(0, G.tax - 1); G.recompute(); G.updateUI(); };
+  $('overlay').onchange = e => { G.overlay = e.target.value; e.target.blur(); };
+  $('dayBtn').onclick = () => { G.dayCycle = !G.dayCycle; $('dayBtn').classList.toggle('on', !G.dayCycle); G.toast(G.dayCycle ? '🌗 Day and night on' : '☀️ Always daytime'); };
+  $('sndBtn').onclick = () => { G.sound = !G.sound; $('sndBtn').textContent = G.sound ? '🔊' : '🔇'; };
+  $('menuBtn').onclick = () => { $('menu').hidden = false; };
+  $('mClose').onclick = () => { $('menu').hidden = true; };
+  $('mSave').onclick = () => { G.save(); G.toast('💾 City saved!', 'good'); $('menu').hidden = true; };
+  $('mHelp').onclick = () => { $('menu').hidden = true; $('help').hidden = false; };
+  $('mNew').onclick = () => { if (confirm('Start a new city? Your current city will be replaced.')) { $('menu').hidden = true; G.playing = false; G.showStart(); } };
+  $('hClose').onclick = () => { $('help').hidden = true; };
+  $('sHelp').onclick = () => { $('help').hidden = false; };
+  $('newBtn').onclick = () => {
+    const d = G.loadSave(); if (d && !confirm(`Start over? "${d.cityName}" will be replaced.`)) return;
+    G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' });
+  };
+  $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });
+};
+G.showStart = () => {
+  const d = G.loadSave(); $('start').hidden = false;
+  if (d) { $('contBtn').hidden = false; $('contBtn').textContent = `▶ Continue ${d.cityName}`; $('contBtn').onclick = () => { $('start').hidden = true; G.loadData(d); }; }
+  else $('contBtn').hidden = true;
+  G.emit('showStart');
+};
+G.on('begin', () => { $('start').hidden = true; });
+})();

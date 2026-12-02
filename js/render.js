@@ -134,6 +134,23 @@ G.gfx = { ctx, sh, poly, diamond, box, roof, faceQuad, wins, stripe, tree, smoke
 let floaters = [];
 G.floatText = (i, text, color = '#7dff9b') => { if (floaters.length < 50) floaters.push({ i, text, color, t: 0 }); };
 G.on('newCity', () => { floaters = []; });
+// coins flying from a tile up into the money counter (screen space)
+let coins = [];
+G.coinTo = i => { if (coins.length < 40) coins.push({ i, t: -Math.random() * .5 }); };
+G.on('newCity', () => { coins = []; });
+function drawCoins(dt) {
+  if (!coins.length) return;
+  const r = document.getElementById('money').getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top + r.height / 2;
+  ctx.font = '18px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  coins = coins.filter(c => {
+    c.t += dt; if (c.t < 0) return true; if (c.t > 1 || c.i >= G.N * G.N) return false;
+    const [wx, wy] = G.tileXY(c.i), s = G.w2s(wx, wy - 30), e = c.t * c.t * (3 - 2 * c.t);
+    ctx.globalAlpha = c.t > .85 ? (1 - c.t) / .15 : 1;
+    ctx.fillText('🪙', s.x + (tx - s.x) * e, s.y + (ty - s.y) * e - Math.sin(e * Math.PI) * 80);
+    return true;
+  });
+  ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
+}
 function drawFloaters(dt) {
   if (!floaters.length) return;
   ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
@@ -435,6 +452,7 @@ G.draw = dt => {
   drawPreview();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   G.emit('drawScreen', ctx);
+  drawCoins(dt);
 };
 function drawPreview() {
   const z = G.cam.z, N = G.N;

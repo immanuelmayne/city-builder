@@ -48,6 +48,7 @@ G.MAXLVL = 3;
 G.MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 G.SPEEDS = [0, 1, 3, 8]; G.DAY_SEC = 0.5;
 G.MOVE_IN_FEE = 5;
+G.START_DAY = 90; // new cities start on Apr 1 (spring), Year 1
 G.LVNAMES = { R: ['Zoned lot', 'Cottage', 'Townhouse', 'Apartment Tower'], C: ['Zoned lot', 'Corner Shop', 'Office Block', 'Skyscraper'],
   I: ['Zoned lot', 'Workshop', 'Factory', 'Heavy Industry'] };
 G.ZONE_NAMES = { R: 'Homes', C: 'Shops', I: 'Factories' };
@@ -331,7 +332,8 @@ G.monthEnd = () => {
   // No monthly bills: money only ever goes down when the player buys something.
   G.lastIncome = income; G.lastExp = 0;
   G.money += income;
-  if (income || G.moveIns) G.moneyPop(`🧾 Taxes +$${G.fmt(income)}${G.moveIns ? ` · Move-ins +$${G.fmt(G.moveIns)}` : ''}`, true);
+  if (income || G.moveIns) G.moneyPop(`💲 You collected $${G.fmt(income)} in taxes!${G.moveIns ? ` · Move-ins +$${G.fmt(G.moveIns)}` : ''}`, true);
+  if (income > 0) collectTaxes(income);
   G.moveIns = 0;
   while (G.msIdx + 1 < G.MILESTONES.length && S.pop >= G.MILESTONES[G.msIdx + 1][0]) {
     G.msIdx++;
@@ -346,6 +348,21 @@ G.monthEnd = () => {
   G.advisor();
   G.save();
 };
+
+// Show the mayor where the tax money comes from: "+$" over taxpayers and coins flying into the money counter.
+function collectTaxes(income) {
+  const payers = [];
+  for (let i = 0; i < G.N * G.N; i++) { const t = G.map[i]; if (G.isZone(t.b) && t.lvl) payers.push(i); }
+  if (!payers.length) return;
+  const share = income / payers.length;
+  for (let k = payers.length - 1; k > 0; k--) { const j = (Math.random() * (k + 1)) | 0; [payers[k], payers[j]] = [payers[j], payers[k]]; }
+  for (const i of payers.slice(0, 30)) {
+    const amt = Math.max(1, Math.round(share * (G.map[i].lvl / 2 + .5)));
+    G.floatText(i, `+$${G.fmt(amt)}`, '#ffd23f');
+    if (G.coinTo) G.coinTo(i);
+  }
+  G.beep(988, .07, 'triangle', .04); setTimeout(() => G.beep(1319, .12, 'triangle', .04), 80);
+}
 
 let lastTipKey = '', lastTipDay = -999;
 G.advisor = () => {
@@ -520,7 +537,7 @@ G.newCity = (opts = {}) => {
   opts = G.filter('newCityOpts', opts);
   G.opts = opts; G.ext = {};
   G.allocMaps(opts.size);
-  G.cityName = opts.name.slice(0, 24); G.money = 25000; G.day = 0; G.tax = 9; G.msIdx = 0; G.acc = 0; G.moveIns = 0;
+  G.cityName = opts.name.slice(0, 24); G.money = 25000; G.day = G.START_DAY; G.tax = 9; G.msIdx = 0; G.acc = 0; G.moveIns = 0;
   G.genMap(opts.seed, opts);
   G.cam.x = 0; G.cam.y = (G.N - 1) * G.HH; G.cam.z = Math.min(1.1, Math.max(.6, (G.W || 1200) / 1400));
   G.emit('newCity', opts); // features set up G.ext.<feature>, ownership, scenario goals...

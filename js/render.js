@@ -46,6 +46,8 @@ G.zoomAt = (sx, sy, nz) => {
   nz = G.clamp(nz, .25, 2.8); const a = G.s2w(sx, sy); G.cam.z = nz; const b = G.s2w(sx, sy);
   G.cam.x += a.x - b.x; G.cam.y += a.y - b.y; G.clampCam();
 };
+// a tile's position on screen, lifted by some pixels (3D mode replaces this)
+G.tileScreen = (i, lift = 0) => { const [x, y] = G.tileXY(i); return G.w2s(x, y - lift); };
 G.centerOn = i => { const [x, y] = G.tileXY(i); G.cam.x = x; G.cam.y = y; G.clampCam(); };
 
 // ---------- drawing helpers ----------
@@ -168,19 +170,19 @@ function drawCoins(dt) {
   ctx.font = '18px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   coins = coins.filter(c => {
     c.t += dt; if (c.t < 0) return true; if (c.t > 1 || c.i >= G.N * G.N) return false;
-    const [wx, wy] = G.tileXY(c.i), s = G.w2s(wx, wy - 30), e = c.t * c.t * (3 - 2 * c.t);
+    const s = G.tileScreen(c.i, 30), e = c.t * c.t * (3 - 2 * c.t);
     ctx.globalAlpha = c.t > .85 ? (1 - c.t) / .15 : 1;
     ctx.fillText('🪙', s.x + (tx - s.x) * e, s.y + (ty - s.y) * e - Math.sin(e * Math.PI) * 80);
     return true;
   });
   ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
 }
-function drawFloaters(dt) {
+function drawFloaters(dt) { // screen coords
   if (!floaters.length) return;
-  ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+  ctx.font = `bold ${Math.round(13 * G.clamp(G.cam.z, .7, 1.6))}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
   floaters = floaters.filter(f => {
     f.t += dt; if (f.t > 1.6 || f.i >= G.N * G.N) return false;
-    const [x, y0] = G.tileXY(f.i), y = y0 - 30 - f.t * 28;
+    const p = G.tileScreen(f.i, 30), x = p.x, y = p.y - f.t * 28 * G.clamp(G.cam.z, .7, 1.6);
     ctx.globalAlpha = Math.min(1, (1.6 - f.t) * 2);
     ctx.strokeText(f.text, x, y); ctx.fillStyle = f.color; ctx.fillText(f.text, x, y);
     return true;
@@ -444,11 +446,7 @@ G.on('sprites', list => {
 // ---------- frame ----------
 G.hover = -1;
 G.draw = dt => {
-  const cyc = ((G.day + G.acc / G.DAY_SEC) / 24) % 1;
-  let f = G.dayCycle ? G.clamp(.5 + Math.cos(cyc * Math.PI * 2) * .95, 0, 1) : 1;
-  f = G.filter('dayFactor', f);
-  const L = G.filter('light', .4 + .6 * f);
-  Object.assign(G.light, { f, L, NT: 1 - f, night: f < .35 });
+  const f = G.calcLight();
   G.far = G.cam.z < .45; // simpler drawing when zoomed far out (details are too small to see)
   const W = G.W, H = G.H, DPR = G.DPR, cam = G.cam, N = G.N;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -476,11 +474,20 @@ G.draw = dt => {
     const bc = buckets.get(s); if (bc) for (const sp of bc) { try { sp.draw(); } catch (e) { console.error(e); } }
   }
   G.emit('drawWorld', ctx);
-  drawFloaters(dt);
   drawPreview();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   G.emit('drawScreen', ctx);
-  drawCoins(dt);
+  G.drawFx(dt);
+};
+G.drawFx = dt => { drawFloaters(dt); drawCoins(dt); }; // "+$" numbers and flying coins, in screen coords
+// light for this moment of the day (also used by 3D mode)
+G.calcLight = () => {
+  const cyc = ((G.day + G.acc / G.DAY_SEC) / 24) % 1;
+  let f = G.dayCycle ? G.clamp(.5 + Math.cos(cyc * Math.PI * 2) * .95, 0, 1) : 1;
+  f = G.filter('dayFactor', f);
+  const L = G.filter('light', .4 + .6 * f);
+  Object.assign(G.light, { f, L, NT: 1 - f, night: f < .35 });
+  return f;
 };
 function drawPreview() {
   const z = G.cam.z, N = G.N;

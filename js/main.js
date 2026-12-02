@@ -4,7 +4,10 @@
 G.step = dt => { // one frame of game time (also used by the test harness)
   G.time += dt;
   if (G.playing && G.speed > 0) {
-    G.acc += dt * G.filter('simSpeed', G.SPEEDS[G.speed]);
+    const add = dt * G.filter('simSpeed', G.SPEEDS[G.speed]), step = G.DAY_SEC / G.GROW_PER_DAY;
+    G.gacc = (G.gacc || 0) + add; G.acc += add;
+    let g = 0; while (G.gacc >= step && g++ < 20) { G.gacc -= step; G.growTick(); }
+    if (G.gacc > step) G.gacc = 0;
     let n = 0; while (G.acc >= G.DAY_SEC && n++ < 20) { G.acc -= G.DAY_SEC; G.simDay(); }
     if (G.acc > G.DAY_SEC) G.acc = 0;
   }

@@ -261,14 +261,14 @@ G.on('frame', updateTransit);
 
 G.on('sprites', list => {
   const z = G.cam.z, x0 = G.cam.x - G.W / 2 / z - 60, x1 = G.cam.x + G.W / 2 / z + 60;
-  const vis = q => { const wx = (q.gx - q.gy) * HW; return wx > x0 && wx < x1; };
+  const vis = q => { if (G.view3d && G.view3d.active) return true; const wx = (q.gx - q.gy) * HW; return wx > x0 && wx < x1; };
   for (const b of buses) {
     const q = posAlong(b.path, b.s), dx = q.dx * b.dir, dy = q.dy * b.dir, gx = q.gx - dy * .16, gy = q.gy + dx * .16;
-    if (vis(q)) list.push({ gx, gy, draw: () => vehicle(gx, gy, q.h, dx, dy, .3, .1, 7, b.c, [150, 200, 240]) });
+    if (vis(q)) list.push({ gx, gy, draw: () => G.drawVehicle(gx, gy, q.h, dx, dy, .3, .1, 7, b.c, [150, 200, 240]) });
   }
   for (const t of trains) for (let w = 0; w < 3; w++) {
     const q = posAlong(t.path, t.s - t.dir * w * .62), dx = q.dx * t.dir, dy = q.dy * t.dir;
-    if (vis(q)) list.push({ gx: q.gx, gy: q.gy, draw: () => vehicle(q.gx, q.gy, q.h, dx, dy, .28, .12, w ? 7 : 8.5, w ? [70, 130, 190] : t.c, [220, 235, 250]) });
+    if (vis(q)) list.push({ gx: q.gx, gy: q.gy, draw: () => G.drawVehicle(q.gx, q.gy, q.h, dx, dy, .28, .12, w ? 7 : 8.5, w ? [70, 130, 190] : t.c, [220, 235, 250]) });
   }
 });
 

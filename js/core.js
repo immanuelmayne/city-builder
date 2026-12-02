@@ -6,7 +6,7 @@
 
 const G = window.G = {
   N: 48, TW: 64, TH: 32, HW: 32, HH: 16, EL: 8, // EL: pixels per elevation step
-  map: [], cityName: 'City', money: 25000, day: 0, tax: 9, msIdx: 0, speed: 1, acc: 0,
+  map: [], cityName: 'City', day: 0, tax: 9, msIdx: 0, speed: 1, acc: 0,
   playing: false, sel: -1, tool: 'road', overlay: '', dayCycle: true, sound: true,
   opts: {},     // options the city was created with: { name, seed, size, mapType, scenario, ... }
   ext: {},      // per-feature saved state: G.ext.<feature> = { ... } (saved and loaded automatically)
@@ -14,6 +14,14 @@ const G = window.G = {
   lastIncome: 0, lastExp: 0, moveIns: 0,
   cov: {},      // coverage maps by name: police, fire, school, plus any a feature registers
 };
+
+// Money can never go below $0: purchases check first, and this guard catches anything else.
+{
+  let money = 25000;
+  Object.defineProperty(G, 'money', { enumerable: true,
+    get: () => money,
+    set: v => { v = Number(v); money = Number.isFinite(v) ? Math.max(0, Math.round(v)) : money; } });
+}
 
 // ---------- hooks ----------
 // G.on(name, fn)            event listener          G.emit(name, ...args)

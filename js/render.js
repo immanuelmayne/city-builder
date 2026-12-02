@@ -76,15 +76,26 @@ function wins(x, y, f, h, base, fh, cols, seed, glass) {
   if (G.cam.z < .5) return;
   const hw = HW * f, hh = HH * f;
   const faces = [[x - hw, y, x, y + hh, .7], [x, y + hh, x + hw, y, .86]];
+  const night = G.light.night;
+  // all windows of one face go in at most two paths (dark + lit): far fewer fill calls on big cities
+  const quad = (ax, ay, bx, by, u1, u2, h1, h2) => {
+    ctx.moveTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h1); ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h1);
+    ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h2); ctx.lineTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h2); ctx.closePath();
+  };
   for (let fi = 0; fi < 2; fi++) {
     const [ax, ay, bx, by, m] = faces[fi];
-    for (let fl = 0; base + (fl + 1) * fh <= h - 1; fl++) {
-      const h1 = base + fl * fh + fh * .3, h2 = base + fl * fh + fh * .8;
-      for (let j = 0; j < cols; j++) {
-        const lit = G.light.night && G.hsh(seed * 99, fl, j + fi * 7) < .55;
-        ctx.fillStyle = lit ? '#ffd877' : sh(glass, m);
-        faceQuad(ax, ay, bx, by, (j + .22) / cols, (j + .78) / cols, h1, h2);
+    for (let pass = 0; pass < (night ? 2 : 1); pass++) {
+      ctx.beginPath();
+      let any = false;
+      for (let fl = 0; base + (fl + 1) * fh <= h - 1; fl++) {
+        const h1 = base + fl * fh + fh * .3, h2 = base + fl * fh + fh * .8;
+        for (let j = 0; j < cols; j++) {
+          const lit = night && G.hsh(seed * 99, fl, j + fi * 7) < .55;
+          if (lit !== (pass === 1)) continue;
+          quad(ax, ay, bx, by, (j + .22) / cols, (j + .78) / cols, h1, h2); any = true;
+        }
       }
+      if (any) { ctx.fillStyle = pass ? '#ffd877' : sh(glass, m); ctx.fill(); }
     }
   }
 }

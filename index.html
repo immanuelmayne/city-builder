@@ -51,6 +51,9 @@
   #info .row { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed rgba(255,255,255,.07); }
   #info .x { position: absolute; right: 8px; top: 6px; padding: 0 7px; }
 
+  .mpop { position: fixed; z-index: 6; pointer-events: none; font-weight: 700; font-size: 13px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 9px; padding: 4px 9px; animation: mpop 3s ease-out forwards; white-space: nowrap; }
+  @keyframes mpop { 0% { opacity: 0; transform: translateY(-6px); } 10%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(10px); } }
   #toasts { position: fixed; left: 50%; top: 90px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; z-index: 5; }
   .toast { background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; border-radius: 12px; animation: tin .25s ease-out; max-width: 90vw; text-align: center; }
   .toast.good { border-color: #7dff9b; } .toast.bad { border-color: #ff7a7a; }
@@ -144,7 +147,7 @@
       <li><b>Power.</b> Nothing grows without ⚡ electricity. One Power Plant powers about 250 units for the whole city.</li>
       <li><b>Water.</b> Buildings can't grow past level 1 without a 💧 Water Tower.</li>
       <li><b>Happy people</b> like 🌳 parks, trees, water views, 🚓 police, 🚒 fire stations and 🏫 schools, and hate factory pollution. Happier land grows taller buildings.</li>
-      <li><b>Money.</b> Taxes come in every month. Services cost upkeep. Raising taxes earns more but slows growth.</li>
+      <li><b>Money.</b> New residents pay $5 each when they move in, and taxes come in every month. Services cost upkeep. Raising taxes earns more but slows growth.</li>
       <li><b>Fires</b> can break out once your city grows. Fire stations put them out fast.</li>
     </ul>
     <p><b>Controls:</b> left-click / tap to build, drag to paint. Right-drag, middle-drag or the ✋ tool (or WASD / arrow keys) to move. Mouse wheel or pinch to zoom. Keys 1–9 and 0 pick tools, Space pauses.</p>
@@ -173,7 +176,7 @@ const TYPES = ['', 'road', 'R', 'C', 'I', 'park', 'power', 'water', 'police', 'f
 const TOOLS = [
   { id: 'inspect', icon: '🔍', name: 'Inspect', cost: 0, tip: 'Click any tile to see what is going on there.' },
   { id: 'road', icon: '🛣️', name: 'Road', cost: 10, drag: 1, tip: 'Drag to draw roads. Bridges over water cost $50.' },
-  { id: 'R', icon: '🏠', name: 'Homes', cost: 40, drag: 1, tip: 'Residential zone. Drag to zone. People move in here.' },
+  { id: 'R', icon: '🏠', name: 'Homes', cost: 40, drag: 1, tip: 'Residential zone. Drag to zone. New residents pay $5 each when they move in.' },
   { id: 'C', icon: '🏪', name: 'Shops', cost: 50, drag: 1, tip: 'Commercial zone. Shops and offices give jobs.' },
   { id: 'I', icon: '🏭', name: 'Factories', cost: 60, drag: 1, tip: 'Industrial zone. Lots of jobs, but polluting.' },
   { id: 'power', icon: '⚡', name: 'Power Plant', cost: 1500, tip: 'Makes 250 power for the whole city. Pollutes. $80/month.' },
@@ -347,6 +350,10 @@ function simDay() {
     const cap = levelCap(t, i);
     if (t.lvl < 3 && t.lvl < cap && d > 0 && (t.lvl < 1 || t.wat) && Math.random() < .012 + .05 * d) {
       t.lvl++; t.v = Math.random();
+      if (t.b === 'R') { // new residents pay a one-time move-in fee
+        const gain = (RES[t.lvl] - RES[t.lvl - 1]) * MOVE_IN_FEE;
+        money += gain; moveIns += gain; floatText(i, `+$${fmt(gain)}`, '#7dff9b');
+      }
     } else if (t.lvl > 0 && ((t.lvl > cap && Math.random() < .01) || (d < -.5 && Math.random() < .006) || (t.lvl >= 2 && !t.wat && Math.random() < .03))) {
       t.lvl--;
     }
@@ -390,6 +397,11 @@ function monthEnd() {
   lastIncome = Math.round((S.pop * 4 + (S.cj + S.ij) * 3) * tax / 100);
   lastExp = Math.round(S.roads * .3 + S.upkeep);
   money += lastIncome - lastExp;
+  if (lastIncome || lastExp || moveIns) {
+    const net = lastIncome - lastExp;
+    moneyPop(`🧾 Taxes +$${fmt(lastIncome)} · Upkeep −$${fmt(lastExp)}${moveIns ? ` · Move-ins +$${fmt(moveIns)}` : ''}`, net + moveIns >= 0);
+  }
+  moveIns = 0;
   // milestones
   while (msIdx + 1 < MILESTONES.length && S.pop >= MILESTONES[msIdx + 1][0]) {
     msIdx++;
@@ -758,6 +770,27 @@ function drawCar(c) {
   if (night) { ctx.fillStyle = '#fff2b0'; ctx.beginPath(); ctx.arc(x + dx / len * 4, y + dy / len * 4 - 2, 1.3, 0, 7); ctx.fill(); }
 }
 
+// floating "+$" text over the map
+let floaters = [], moveIns = 0;
+const MOVE_IN_FEE = 5; // dollars per new resident
+function floatText(i, text, color) { if (floaters.length < 40) floaters.push({ i, text, color, t: 0 }); }
+function drawFloaters(dt) {
+  if (!floaters.length) return;
+  ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+  floaters = floaters.filter(f => {
+    f.t += dt; if (f.t > 1.6) return false;
+    const gx = f.i % N, gy = (f.i / N) | 0, x = (gx - gy) * HW, y = (gx + gy) * HH - 30 - f.t * 28;
+    ctx.globalAlpha = Math.min(1, (1.6 - f.t) * 2);
+    ctx.strokeText(f.text, x, y); ctx.fillStyle = f.color; ctx.fillText(f.text, x, y);
+    return true;
+  });
+  ctx.globalAlpha = 1;
+}
+function moneyPop(text, good) {
+  const el = document.createElement('div'); el.className = 'mpop ' + (good ? 'pos' : 'neg'); el.textContent = text;
+  const r = $('money').getBoundingClientRect(); el.style.left = r.left + 'px'; el.style.top = (r.bottom + 4) + 'px';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 3000);
+}
 let hover = -1;
 function draw() {
   const cyc = ((day + acc / DAY_SEC) / 24) % 1;
@@ -805,6 +838,7 @@ function draw() {
     ctx.fillStyle = ok ? 'rgba(255,255,255,.18)' : 'rgba(255,60,60,.2)';
     ctx.beginPath(); ctx.moveTo(d[0], d[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(d[k], d[k + 1]); ctx.closePath(); ctx.fill(); ctx.stroke();
   }
+  drawFloaters(frameDt);
   if (sel >= 0 && tool === 'inspect') {
     const gx = sel % N, gy = (sel / N) | 0, d = diamond((gx - gy) * HW, (gx + gy) * HH, 1);
     ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.moveTo(d[0], d[1]); for (let k = 2; k < 8; k += 2) ctx.lineTo(d[k], d[k + 1]); ctx.closePath(); ctx.stroke();
@@ -1031,7 +1065,7 @@ function startFrom(d) {
 }
 function startNew() {
   cityName = ($('nameIn').value.trim() || 'New Immaniville').slice(0, 24);
-  money = 25000; day = 0; tax = 9; msIdx = 0; acc = 0; lastTipKey = '';
+  money = 25000; day = 0; tax = 9; msIdx = 0; acc = 0; lastTipKey = ''; moveIns = 0; floaters = [];
   genMap((Math.random() * 1e9) | 0);
   cam.x = 0; cam.y = (N - 1) * HH; cam.z = Math.min(1.1, Math.max(.6, W / 1400));
   begin();
@@ -1054,9 +1088,9 @@ addEventListener('pagehide', save);
 window.__immaniSave = save; // lets the ImmaniVerse Save button capture the city right now
 
 // ---------- main loop ----------
-let last = performance.now();
+let last = performance.now(), frameDt = 0;
 function frame(now) {
-  const dt = Math.min(.1, (now - last) / 1000); last = now; time += dt;
+  const dt = Math.min(.1, (now - last) / 1000); last = now; time += dt; frameDt = dt;
   if (playing && speed > 0) {
     acc += dt * SPEEDS[speed];
     let n = 0; while (acc >= DAY_SEC && n++ < 20) { acc -= DAY_SEC; simDay(); }

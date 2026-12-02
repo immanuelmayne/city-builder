@@ -10,7 +10,7 @@ const BEST_KEY = 'city-builder-challenges';
 const S = () => G.S;
 const count = type => (G.S.counts && G.S.counts[type]) || 0;
 const smogHomes = () => { let n = 0; for (let i = 0; i < G.map.length; i++) { const t = G.map[i]; if (t.b === 'R' && t.lvl > 0 && G.pol[i] > 3.5) n++; } return n; };
-const savings = () => Math.round(G.money);
+const savings = () => Math.round(G.money - (G.budget && G.budget.debt ? G.budget.debt() : 0)); // borrowed money doesn't count
 
 // goal: { icon, label, cur(), target, max (true = must stay at or below target) }
 const LIST = [
@@ -29,7 +29,7 @@ const LIST = [
     blurb: 'Start with only $5,000 and grow a cosy town.',
     goals: [{ icon: '👥', label: 'people', cur: () => S().pop, target: 1000 }] },
   { id: 'money', icon: '💎', name: 'Money Mountain', city: 'Coinville', years: 3, money: 10000, build: 'town',
-    blurb: 'Coinville is a small town. Save up a huge pile of money!',
+    blurb: 'Coinville is a small town. Save up a huge pile of money! (Loans don’t count.)',
     goals: [{ icon: '💰', label: 'saved', cur: savings, target: 75000, money: true }] },
 ];
 const BY = {}; LIST.forEach(d => { BY[d.id] = d; });

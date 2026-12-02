@@ -235,9 +235,17 @@ G.initUI = () => {
   // first tap shows the name, map type and size; the second one builds
   $('newBtn').onclick = () => {
     if ($('newSetup').hidden) { setupOpen(true); return; }
+    if (!G.ui.nameOk()) return;
     G.newCity({ name: $('nameIn').value.trim() || 'New Immaniville' }); $('nameIn').value = '';
   };
   $('setupBack').onclick = () => setupOpen(false);
+  G.ui.nameOk = () => {
+    const el = $('nameIn');
+    const bad = G.badName(el.value); el.classList.toggle('badName', bad); $('nameErr').hidden = !bad;
+    if (bad) { if ($('newSetup').hidden) G.toast('🚫 Invalid Name', 'bad'); el.focus(); }
+    return !bad;
+  };
+  $('nameIn').addEventListener('input', () => { $('nameIn').classList.remove('badName'); $('nameErr').hidden = true; });
   $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });
   $('cityList').onclick = e => {
     const b = e.target.closest && e.target.closest('button'); if (!b) return;

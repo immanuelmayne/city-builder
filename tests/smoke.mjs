@@ -62,4 +62,7 @@ for (const type of Object.keys(G.mapGenerators)) {
 }
 flush();
 if (errors.length) fail(`${errors.length} error(s) logged`);
+// rude city names are refused
+for (const n of ['Poopy', 'p00py town', 'P.O.O.P', 'Fart City', 'pee land']) if (!G.badName(n)) fail('name should be refused: ' + n);
+for (const n of ['New Immaniville', 'Pool Town', 'Buttonwood', 'Shell Beach', 'Essex']) if (G.badName(n)) fail('name should be fine: ' + n);
 console.log(`OK  pop=${before.pop} tools=${G.tools.length} buildings=${Object.keys(G.buildings).length} overlays=${G.overlays.length} maps=${Object.keys(G.mapGenerators).join(',')}`);

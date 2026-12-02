@@ -174,8 +174,49 @@ function generic(t, x, z, y, s, def, i) {
 }
 const parseRGBA = s => { const m = /rgba?\(([^)]+)\)/.exec(s || ''); if (!m) return null; const p = m[1].split(',').map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
 
+// ---------- construction: new buildings rise out of the ground behind scaffolding ----------
+const RISE = 2.6; // seconds
+const rising = new Map(); let risingTiles = [];
+const startRise = i => {
+  if (!G.map[i]) return;
+  rising.set(i, G.time);
+  if (rising.size > 400) rising.delete(rising.keys().next().value);
+  sigT = 0; // rebuild soon so the finished building is taken out of the city mesh
+};
+G.on('placed', (i, type) => { if (type !== 'road' && type !== 'rail') startRise(i); });
+G.on('levelChanged', (i, old, lvl) => { if (lvl > old) startRise(i); });
+for (const ev of ['newCity', 'load']) G.on(ev, () => { rising.clear(); risingTiles = []; });
+function drawBuilding(t, i, gx, gz, x, z, y) {
+  if (G.isZone(t.b)) return zone(t, i, x, z, y);
+  const def = G.buildings[t.b], s = (def && def.size) || 1, cx = gx + s / 2, cz = gz + s / 2, art = ART[t.b];
+  return art ? art(t, cx, cz, y, s, i) : generic(t, cx, cz, y, s, def, i);
+}
+function risingParts() {
+  for (const r of risingTiles) {
+    const [i, gx, gz, x, z, y] = r, t = G.map[i], t0 = rising.get(i);
+    if (t0 === undefined || !t.b || t.b === 'part' || t.b === 'road' || t.b === 'rail') continue;
+    let p = (G.time - t0) / RISE;
+    if (p >= 1) { p = 1; rising.delete(i); staticBuilt = false; }
+    const e = 1 - Math.pow(1 - G.clamp(p * 1.1, 0, 1), 2), start = B.n;
+    const top = drawBuilding(t, i, gx, gz, x, z, y), buf = B.buf;
+    for (let k = start; k < B.n; k += 12) buf[k + 1] = y + (buf[k + 1] - y) * Math.max(.02, e);
+    if (p >= 1) continue;
+    // scaffolding poles at the corners, a plank ring at the current height, and a little crane
+    const def = G.buildings[t.b], s = G.isZone(t.b) ? 1 : (def && def.size) || 1, cx = gx + s / 2, cz = gz + s / 2;
+    const H = Math.max(.25, (top - y) * 1.05 + .05), hw = s * .42, pole = [235, 160, 50], now = y + (top - y) * e;
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(cx + a * hw, cz + b * hw, .03, .03, y, H, pole);
+    box(cx, cz - hw, hw * 2, .05, now, .02, [150, 110, 70]); box(cx, cz + hw, hw * 2, .05, now, .02, [150, 110, 70]);
+    box(cx - hw, cz, .05, hw * 2, now, .02, [150, 110, 70]); box(cx + hw, cz, .05, hw * 2, now, .02, [150, 110, 70]);
+    const mx = cx + hw + .08, mz = cz - hw - .08, mh = H + .25;
+    box(mx, mz, .05, .05, y, mh, [250, 200, 40]);
+    box(mx - s * .35, mz, s * .9, .04, y + mh, .04, [250, 200, 40]);
+    const hook = cx - s * .2 + Math.sin(G.time * 2) * s * .15;
+    box(hook, mz, .01, .01, now + .05, y + mh - now - .05, [60, 60, 60]);
+    box(hook, mz, .06, .06, now + .02, .04, [120, 120, 130]);
+  }
+}
 V.buildMesh = () => {
-  B = mk(); wheels = [];
+  B = mk(); wheels = []; risingTiles = [];
   const N = G.N, map = G.map; hTop = new Float32Array(N * N);
   const o = G.overlay && G.overlays.find(o => o.id === G.overlay);
   const cliff = G.filter('cliffColor', [140, 104, 70], {});
@@ -222,12 +263,12 @@ V.buildMesh = () => {
       void kerb; hTop[i] = ry; continue;
     }
     if (t.b === 'rail') { rail(i, x, z, y); continue; }
+    if (rising.has(i)) { risingTiles.push([i, gx, gz, x, z, y]); continue; } // drawn growing, every frame
     let top = y;
     if (G.isZone(t.b)) top = zone(t, i, x, z, y);
     else {
-      const def = G.buildings[t.b], s = (def && def.size) || 1, cx = gx + s / 2, cz = gz + s / 2;
-      const art = ART[t.b];
-      top = art ? art(t, cx, cz, y, s, i) : generic(t, cx, cz, y, s, def, i);
+      const def = G.buildings[t.b], s = (def && def.size) || 1;
+      top = drawBuilding(t, i, gx, gz, x, z, y);
       for (let dz = 0; dz < s; dz++) for (let dx = 0; dx < s; dx++) if (G.inb(gx + dx, gz + dz)) hTop[(gz + dz) * N + gx + dx] = Math.max(hTop[(gz + dz) * N + gx + dx], top);
     }
     hTop[i] = Math.max(hTop[i], top);
@@ -363,6 +404,7 @@ function dynamicParts(dt) {
     box(x, z, along ? .26 : .14, along ? .14 : .26, y, .08, col);
     box(x - dx * .02, z - dz * .02, along ? .14 : .12, along ? .12 : .14, y + .08, .05, col.map(c => c * .8));
   }
+  risingParts();
   // moving landmark parts
   updatePeds(G.playing ? dt : 0); drawPeds();
   for (const i of wheels) { const t = G.map[i]; if (t && t.b === 'ferris') { const s = G.buildings.ferris.size; ferrisCabins(i % N + s / 2, ((i / N) | 0) + s / 2, groundY(i)); } }

@@ -1050,6 +1050,7 @@ $('newBtn').onclick = () => { const d = loadSave(); if (d && !confirm(`Start ove
 $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('newBtn').click(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 addEventListener('pagehide', save);
+window.__immaniSave = save; // lets the ImmaniVerse Save button capture the city right now
 
 // ---------- main loop ----------
 let last = performance.now();

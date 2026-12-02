@@ -348,7 +348,7 @@ G.destroy = (i, cause = 'fire') => {
 
 G.monthEnd = () => {
   const S = G.S;
-  const income = Math.round(G.filter('income', (S.pop * 4 + (S.cj + S.ij) * 3) * G.tax / 100));
+  const income = Math.max(0, Math.round(G.filter('income', (S.pop * 4 + (S.cj + S.ij) * 3) * G.tax / 100))); // taxes only ever add money
   // No monthly bills: money only ever goes down when the player buys something.
   G.lastIncome = income; G.lastExp = 0;
   G.money += income;

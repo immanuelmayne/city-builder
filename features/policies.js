@@ -1,6 +1,6 @@
 // City Rules (policies): a 📜 top-bar window with toggleable ordinances.
 // No monthly costs: each rule is free, or has a one-time price the first time you switch it on (then it's yours forever).
-// Trade-offs are effects only (demand, pollution, land value, happiness). State: G.ext.policies = { on: {id: true}, paid: {id: true} }.
+// Trade-offs are effects only (demand, pollution, land value, happiness): no rule ever lowers your money or taxes. State: G.ext.policies = { on: {id: true}, paid: {id: true} }.
 // API: G.policies.list, .isOn(id), .unlocked(p), .toggle(id) -> bool, .open(), .tourismIncome()
 (() => {
 'use strict';
@@ -21,8 +21,8 @@ const LIST = [
     desc: 'Flowers and picnics in every park.', good: '💎 Land near parks and trees is worth more', bad: '' },
   { id: 'festival', icon: '🎉', name: 'Street Festivals', ms: 1, price: 0,
     desc: 'Music and food stalls every weekend.', good: '😊 Happier, 🏪 shops sell more', bad: '🏭 Factories want to grow a bit less' },
-  { id: 'smallbiz', icon: '🛍️', name: 'Small Business Tax Break', ms: 2, price: 0,
-    desc: 'Lower taxes for little shops.', good: '🏪 Shops want to grow more', bad: '💵 Less tax money from shops' },
+  { id: 'smallbiz', icon: '🛍️', name: 'Shop Local Week', ms: 2, price: 0,
+    desc: 'Everyone shops at little local stores.', good: '🏪 Shops want to grow more', bad: '🏭 Factories want to grow a bit less' },
   { id: 'watch', icon: '👀', name: 'Neighbourhood Watch', ms: 2, price: 400,
     desc: 'Neighbours look out for each other.', good: '🛡️ Streets without police feel safer', bad: '' },
   { id: 'bikes', icon: '🚲', name: 'Bike Lanes', ms: 2, price: 600,
@@ -47,7 +47,6 @@ G.on('load', () => { const s = st(); s.on ||= {}; s.paid ||= {}; });
 
 // ---------- effects ----------
 G.on('income', v => {
-  if (isOn('smallbiz')) v -= (G.S.cj || 0) * 3 * (G.budget ? G.budget.rate('C') : G.tax) / 100 * .3;
   if (isOn('tourism')) v += tourismIncome();
   return v;
 });
@@ -68,7 +67,7 @@ G.on('recompute', S => {
   if (isOn('fourday')) { S.happy += 5; S.demC -= .12; }
   if (isOn('recycle')) S.happy += 2;
   if (isOn('festival')) { S.happy += 4; S.demC += .05; S.demI -= .08; }
-  if (isOn('smallbiz')) S.demC += .25;
+  if (isOn('smallbiz')) { S.demC += .25; S.demI -= .08; }
   if (isOn('watch')) S.happy += 1;
   if (isOn('bikes')) S.happy += 2;
   if (isOn('bus') && transit()) { S.happy += 4; S.demR += .05; }

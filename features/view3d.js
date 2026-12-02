@@ -10,6 +10,9 @@ const V = G.view3d = { active: false };
 const PX = 1 / 34;                 // 2D pixels -> 3D units (1 tile = 1 unit)
 const ELU = () => G.EL * PX;       // one elevation step
 const cam = V.cam = { tx: 24, tz: 24, yaw: Math.PI / 4, pitch: .62, dist: 22, spin: false };
+// walking as a person: position, which way you face, and the on-screen joystick
+const walk = V.walk = { on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, jx: 0, jy: 0 };
+const EYE = .09; // eye height (a house is about .3 tall)
 
 // ---------- mesh builder ----------
 // vertex: position(3) normal(3) colour(3) uv(3: u, v, kind 0 plain / 1 windows / 2 water)
@@ -207,8 +210,10 @@ V.buildMesh = () => {
       if (t.water) { ry = y + .14; box(x, z, .2, .2, y - .3, .44, [120, 95, 70]); }
       flat(x0, z0, x0 + 1, z0 + 1, ry, C(G.filter('roadColor', [78, 80, 88], t, i)));
       const c = G.roadLinks(i), line = C([235, 205, 90]);
-      if (c[0]) flat(x, z - .02, x + .5, z + .02, ry + .004, line); if (c[1]) flat(x - .5, z - .02, x, z + .02, ry + .004, line);
-      if (c[2]) flat(x - .02, z, x + .02, z + .5, ry + .004, line); if (c[3]) flat(x - .02, z - .5, x + .02, z, ry + .004, line);
+      for (const [a, b] of [[.06, .2], [.3, .44]]) { // thin dashed middle line
+        if (c[0]) flat(x + a, z - .008, x + b, z + .008, ry + .004, line); if (c[1]) flat(x - b, z - .008, x - a, z + .008, ry + .004, line);
+        if (c[2]) flat(x - .008, z + a, x + .008, z + b, ry + .004, line); if (c[3]) flat(x - .008, z - b, x + .008, z - a, ry + .004, line);
+      }
       const kerb = C(t.water ? [150, 110, 70] : [170, 170, 165]);
       if (!c[0]) box(x0 + .97, z, .05, 1, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
       if (!c[1]) box(x0 + .03, z, .05, 1, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
@@ -276,13 +281,20 @@ const FOV = .8;
 let M = null, eye = [0, 0, 0], basis = null;
 function targetY() { const N = G.N, gx = G.clamp(Math.floor(cam.tx), 0, N - 1), gz = G.clamp(Math.floor(cam.tz), 0, N - 1); return G.map[gz * N + gx] ? Math.max(0, groundY(gz * N + gx)) : 0; }
 function setupCamera(W, H) {
-  const ty = targetY(), cp = Math.cos(cam.pitch);
-  eye = [cam.tx + cam.dist * cp * Math.sin(cam.yaw), ty + cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw)];
-  const tgt = [cam.tx, ty, cam.tz], f = norm([tgt[0] - eye[0], tgt[1] - eye[1], tgt[2] - eye[2]]);
+  let f;
+  if (walk.on) { // through a person's eyes
+    eye = [walk.x, walk.y, walk.z];
+    const cp = Math.cos(walk.pitch);
+    f = norm([-Math.sin(walk.yaw) * cp, Math.sin(walk.pitch), -Math.cos(walk.yaw) * cp]);
+  } else {
+    const ty = targetY(), cp = Math.cos(cam.pitch);
+    eye = [cam.tx + cam.dist * cp * Math.sin(cam.yaw), ty + cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw)];
+    f = norm([cam.tx - eye[0], ty - eye[1], cam.tz - eye[2]]);
+  }
   const r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
   basis = { f, r, u, aspect: W / H };
   const view = new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -dot(r, eye), -dot(u, eye), dot(f, eye), 1]);
-  const near = .1, far = cam.dist * 4 + G.N * 2, t = 1 / Math.tan(FOV / 2), nf = 1 / (near - far);
+  const near = walk.on ? .01 : .1, far = walk.on ? G.N * 1.6 : cam.dist * 4 + G.N * 2, t = 1 / Math.tan(FOV / 2), nf = 1 / (near - far);
   const proj = new Float32Array([t / basis.aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
   M = mul(proj, view);
 }
@@ -323,7 +335,7 @@ function signature() {
 }
 let wheels = [], fullT = 0;
 function upload(vbo, data, count, usage) { gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * 12), usage); }
-function dynamicParts() {
+function dynamicParts(dt) {
   // cars: run every sprite's draw with G.drawCar swapped for a recorder (other 2D sprites draw off-screen)
   const list = []; G.emit('sprites', list);
   const cars = [], od = G.drawCar, ctx = G.ctx;
@@ -343,8 +355,45 @@ function dynamicParts() {
     box(x - dx * .02, z - dz * .02, along ? .14 : .12, along ? .12 : .14, y + .08, .05, col.map(c => c * .8));
   }
   // moving landmark parts
+  updatePeds(G.playing ? dt : 0); drawPeds();
   for (const i of wheels) { const t = G.map[i]; if (t && t.b === 'ferris') { const s = G.buildings.ferris.size; ferrisCabins(i % N + s / 2, ((i / N) | 0) + s / 2, groundY(i)); } }
   return B.n / 12;
+}
+// people walking on the pavements (just for looks)
+let peds = [];
+const SHIRTS = [[220, 60, 60], [60, 120, 220], [250, 200, 40], [80, 180, 90], [240, 140, 40], [170, 90, 200], [240, 240, 240], [40, 40, 50]];
+const SKIN = [[245, 205, 170], [205, 150, 110], [150, 100, 70], [100, 65, 45]];
+G.on('newCity', () => { peds = []; }); G.on('load', () => { peds = []; });
+function updatePeds(dt) {
+  const S = G.S, list = S.roadList || [], target = Math.min(walk.on ? 140 : 70, Math.floor(S.pop / 15), list.length * 2);
+  for (let k = 0; k < 8 && peds.length < target; k++) {
+    let a = list[(Math.random() * list.length) | 0];
+    if (walk.on) for (let tries = 0; tries < 6; tries++) { // put most people near you
+      const j = list[(Math.random() * list.length) | 0]; if (Math.hypot(j % G.N - walk.x, ((j / G.N) | 0) - walk.z) < 10) { a = j; break; } }
+    const nb = G.roadNbrs(a); if (!nb.length) continue;
+    peds.push({ a, b: nb[(Math.random() * nb.length) | 0], p: Math.random(), side: Math.random() < .5 ? 1 : -1, sp: .25 + Math.random() * .2,
+      shirt: SHIRTS[(Math.random() * SHIRTS.length) | 0], skin: SKIN[(Math.random() * SKIN.length) | 0], legs: Math.random() < .5 ? [60, 70, 110] : [70, 60, 50], ph: Math.random() * 6 });
+  }
+  if (peds.length > target) peds.length = target;
+  const mult = G.speed ? Math.min(2, G.SPEEDS[G.speed]) : 0;
+  peds = peds.filter(q => {
+    if (!G.map[q.a] || !G.map[q.b] || G.map[q.a].b !== 'road' || G.map[q.b].b !== 'road') return false;
+    q.p += dt * q.sp * mult;
+    while (q.p >= 1) { q.p -= 1; const nb = G.roadNbrs(q.b); if (!nb.length) return false; const fw = nb.filter(n => n !== q.a), ch = fw.length ? fw : nb; q.a = q.b; q.b = ch[(Math.random() * ch.length) | 0]; }
+    return true;
+  });
+}
+function drawPeds() {
+  const N = G.N;
+  for (const q of peds) {
+    const ax = q.a % N, az = (q.a / N) | 0, dx = q.b % N - ax, dz = ((q.b / N) | 0) - az;
+    const x = ax + .5 + dx * q.p - dz * .41 * q.side, z = az + .5 + dz * q.p + dx * .41 * q.side;
+    const ga = groundY(q.a) + (G.map[q.a].water ? .14 : 0), gb = groundY(q.b) + (G.map[q.b].water ? .14 : 0), y = ga + (gb - ga) * q.p + .006;
+    const step = Math.sin(G.time * 9 + q.ph) * .008 * (G.speed ? 1 : 0);
+    box(x + dx * step, z + dz * step, .022, .022, y, .045, q.legs);
+    box(x, z, .034, .034, y + .045, .045, q.shirt);
+    box(x, z, .024, .024, y + .09, .024, q.skin);
+  }
 }
 function previewParts() {
   B = mk();
@@ -371,7 +420,7 @@ function draw3d(dt) {
       sig = s; lastOverlay = ov; staticCount = V.buildMesh(); upload(vboS, B.buf, staticCount, gl.STATIC_DRAW); staticBuilt = true;
     }
   }
-  const dynCount = dynamicParts(); upload(vboD, B.buf, dynCount, gl.DYNAMIC_DRAW);
+  const dynCount = dynamicParts(dt); upload(vboD, B.buf, dynCount, gl.DYNAMIC_DRAW);
   const prevCount = previewParts(); upload(vboP, B.buf, prevCount, gl.DYNAMIC_DRAW);
   setupCamera(G.W, G.H);
   const sky = G.filter('skyColor', [120 * f + 14 * (1 - f), 178 * f + 20 * (1 - f), 212 * f + 44 * (1 - f)].map(v => v | 0)).map(c => c / 255);
@@ -383,7 +432,8 @@ function draw3d(dt) {
   gl.uniform3fv(loc.sun, norm([.35, 1, .15])); gl.uniform3fv(loc.sky, sky); gl.uniform3fv(loc.eye, eye);
   gl.uniform3fv(loc.tint, [1 - .18 * Lt.NT, 1 - .08 * Lt.NT, 1 + .15 * Lt.NT]);
   gl.uniform1f(loc.L, Lt.L); gl.uniform1f(loc.night, Lt.night ? 1 : 0); gl.uniform1f(loc.time, G.time);
-  gl.uniform1f(loc.fog0, cam.dist * 1.3); gl.uniform1f(loc.fog1, cam.dist * 3.6 + 10);
+  if (walk.on) { gl.uniform1f(loc.fog0, 6); gl.uniform1f(loc.fog1, G.N * 1.2); }
+  else { gl.uniform1f(loc.fog0, cam.dist * 1.3); gl.uniform1f(loc.fog1, cam.dist * 3.6 + 10); }
   gl.uniform1f(loc.alpha, 1); gl.disable(gl.BLEND); gl.depthMask(true);
   bindVBO(vboS); gl.drawArrays(gl.TRIANGLES, 0, staticCount);
   if (dynCount) { bindVBO(vboD); gl.drawArrays(gl.TRIANGLES, 0, dynCount); }
@@ -411,6 +461,7 @@ G.centerOn = i => { centerOn2d(i); if (V.active) { cam.tx = i % G.N + .5; cam.tz
 const keyPan2d = G.keyPan;
 G.keyPan = dt => {
   if (!V.active) return keyPan2d(dt);
+  if (walk.on) return walkStep(dt);
   const k = G.keys, sp = cam.dist * .9 * dt;
   let mx = 0, mz = 0;
   if (k.has('a') || k.has('arrowleft')) mx -= 1; if (k.has('d') || k.has('arrowright')) mx += 1;
@@ -425,13 +476,87 @@ function move(right, fwd) { // move the camera target along the ground, relative
 }
 const zoom = k => { cam.dist = G.clamp(cam.dist * k, 2.5, G.N * 1.7); };
 
+// ---------- walking ----------
+const OPEN = { road: 1, park: 1, rail: 1, rubble: 1, busstop: 1 };
+function canStand(x, z) { // streets, parks, grass and empty zones yes; buildings and water no
+  const N = G.N, gx = Math.floor(x), gz = Math.floor(z);
+  if (gx < 0 || gz < 0 || gx >= N || gz >= N) return false;
+  const i = gz * N + gx, t = G.map[i], a = G.map[G.anchorOf(i)];
+  if (t.water && t.b !== 'road') return false;
+  return !a.b || !!OPEN[a.b] || (G.isZone(a.b) && !a.lvl);
+}
+function standY(x, z) { const N = G.N, i = Math.floor(z) * N + Math.floor(x), t = G.map[i]; return (t.water ? groundY(i) + .14 : groundY(i)) + (t.b === 'road' ? .006 : 0); }
+function walkStep(dt) {
+  const k = G.keys;
+  let fwd = -walk.jy, side = walk.jx;
+  if (k.has('w') || k.has('arrowup')) fwd += 1; if (k.has('s') || k.has('arrowdown')) fwd -= 1;
+  if (k.has('d')) side += 1; if (k.has('a')) side -= 1;
+  if (k.has('q') || k.has('arrowleft')) walk.yaw += dt * 1.8; if (k.has('e') || k.has('arrowright')) walk.yaw -= dt * 1.8;
+  if (k.has('r')) walk.pitch = G.clamp(walk.pitch + dt, -1.2, 1.2); if (k.has('f')) walk.pitch = G.clamp(walk.pitch - dt, -1.2, 1.2);
+  const l = Math.hypot(fwd, side); if (l > 1) { fwd /= l; side /= l; }
+  const sp = (k.has('shift') ? 3.2 : 1.4) * dt, sx = Math.sin(walk.yaw), cz = Math.cos(walk.yaw);
+  const dx = (-sx * fwd + cz * side) * sp, dz = (-cz * fwd - sx * side) * sp;
+  if (dx && canStand(walk.x + dx, walk.z)) walk.x += dx; // try each direction on its own so you slide along walls
+  if (dz && canStand(walk.x, walk.z + dz)) walk.z += dz;
+  walk.y += (standY(walk.x, walk.z) + EYE - walk.y) * Math.min(1, dt * 10);
+}
+V.walkStart = () => {
+  if (!V.active) V.enter(); if (!V.active) return;
+  // start on the nearest street (or any open ground) to where you were looking
+  const N = G.N, cx = Math.floor(cam.tx), cz = Math.floor(cam.tz);
+  let best = null;
+  for (let r = 0; r < N && !best; r++) for (let dz = -r; dz <= r && !best; dz++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const x = cx + dx, z = cz + dz; if (!G.inb(x, z)) continue;
+    if (G.map[z * N + x].b === 'road') { best = [x, z]; break; }
+  }
+  if (!best) for (let r = 0; r < N && !best; r++) for (let dz = -r; dz <= r && !best; dz++) for (let dx = -r; dx <= r; dx++) {
+    const x = cx + dx, z = cz + dz; if (G.inb(x, z) && canStand(x + .5, z + .5)) { best = [x, z]; break; }
+  }
+  if (!best) { G.toast('😕 There is nowhere to stand yet. Build a road first!', 'bad'); return; }
+  Object.assign(walk, { on: true, x: best[0] + .5, z: best[1] + .5, yaw: cam.yaw, pitch: .05, jx: 0, jy: 0 });
+  walk.y = standY(walk.x, walk.z) + EYE; cam.spin = false;
+  showWalkUI(true);
+  G.toast('🚶 You are walking in your city! Use WASD or the joystick to walk, and drag to look around.', 'good');
+};
+V.walkStop = () => {
+  if (!walk.on) return;
+  walk.on = false; cam.tx = walk.x; cam.tz = walk.z; cam.yaw = walk.yaw; showWalkUI(false);
+};
+let joy = null;
+function showWalkUI(on) {
+  if (bar) { const b = bar.querySelector('[data-a=w]'); if (b) { b.classList.toggle('on', on); b.title = on ? 'Stop walking (look from the sky)' : 'Walk around as a person'; } }
+  if (on && !joy) buildJoystick();
+  if (joy) joy.hidden = !on;
+}
+function buildJoystick() {
+  joy = document.createElement('div'); joy.id = 'v3joy'; joy.hidden = true; joy.title = 'Walk';
+  joy.innerHTML = '<div></div>';
+  const st = document.createElement('style');
+  st.textContent = `#v3joy { position: fixed; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(112px + env(safe-area-inset-bottom, 0px)); width: 116px; height: 116px; border-radius: 50%;
+    background: rgba(18,24,38,.55); border: 2px solid rgba(255,255,255,.35); z-index: 3; touch-action: none; }
+    #v3joy[hidden] { display: none; }
+    #v3joy div { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255,210,63,.9); pointer-events: none; }`;
+  document.head.appendChild(st); document.body.appendChild(joy);
+  const knob = joy.firstChild; let id = null;
+  const set = e => {
+    const r = joy.getBoundingClientRect(), R = r.width / 2;
+    let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    walk.jx = x; walk.jy = y; knob.style.transform = `translate(${x * R * .6}px, ${y * R * .6}px)`;
+  };
+  const reset = () => { id = null; walk.jx = walk.jy = 0; knob.style.transform = ''; };
+  joy.addEventListener('pointerdown', e => { id = e.pointerId; joy.setPointerCapture(id); set(e); e.preventDefault(); });
+  joy.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
+  joy.addEventListener('pointerup', reset); joy.addEventListener('pointercancel', reset);
+}
+
 let bar = null, btn = null;
 function buildBar() {
   bar = document.createElement('div'); bar.id = 'v3bar'; bar.className = 'panel'; bar.hidden = true;
   bar.innerHTML = `<button data-a="l" title="Spin left (Q)">⟲</button><button data-a="r" title="Spin right (E)">⟳</button>
     <button data-a="u" title="Look from higher up (R)">⤒</button><button data-a="d" title="Look from lower down (F)">⤓</button>
     <button data-a="i" title="Zoom in">＋</button><button data-a="o" title="Zoom out">－</button>
-    <button data-a="s" title="Slowly spin around the city">🎠</button><button data-a="x" title="Back to the flat view (V)">2D</button>`;
+    <button data-a="w" title="Walk around as a person">🚶</button><button data-a="s" title="Slowly spin around the city">🎠</button><button data-a="x" title="Back to the flat view (V)">2D</button>`;
   document.body.appendChild(bar);
   const st = document.createElement('style');
   st.textContent = `#v3bar { right: calc(8px + env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 5px; padding: 6px; z-index: 2; }
@@ -440,6 +565,13 @@ function buildBar() {
   bar.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     const a = b.dataset.a;
+    if (a === 'w') { if (walk.on) V.walkStop(); else V.walkStart(); return; }
+    if (walk.on) { // buttons turn and tilt your head while walking
+      if (a === 'l') walk.yaw += Math.PI / 4; if (a === 'r') walk.yaw -= Math.PI / 4;
+      if (a === 'u') walk.pitch = G.clamp(walk.pitch + .2, -1.2, 1.2); if (a === 'd') walk.pitch = G.clamp(walk.pitch - .2, -1.2, 1.2);
+      if (a === 'x') V.exit();
+      return;
+    }
     if (a === 'l') cam.yaw += Math.PI / 4; if (a === 'r') cam.yaw -= Math.PI / 4;
     if (a === 'u') cam.pitch = G.clamp(cam.pitch + .2, .15, 1.5); if (a === 'd') cam.pitch = G.clamp(cam.pitch - .2, .15, 1.5);
     if (a === 'i') zoom(1 / 1.25); if (a === 'o') zoom(1.25);
@@ -462,6 +594,7 @@ V.enter = () => {
 };
 V.exit = () => {
   if (!V.active) return;
+  V.walkStop();
   V.active = false; cam.spin = false; if (bar) { bar.hidden = true; const s = bar.querySelector('[data-a=s]'); if (s) s.classList.remove('on'); }
   if (btn) btn.classList.remove('on');
   G.cam.x = (cam.tx - cam.tz) * G.HW; G.cam.y = (cam.tx + cam.tz - 1) * G.HH; G.cam.z = G.clamp(17 / cam.dist, .25, 2.8); G.clampCam();
@@ -476,6 +609,8 @@ G.on('key', e => {
   const k = e.key.toLowerCase();
   if (k === 'v' && !e.ctrlKey && !e.metaKey) { V.toggle(); return true; }
   if (V.active && 'qerf'.includes(k) && k.length === 1) return true; // handled in keyPan
+  if (V.active && k === 'g') { if (walk.on) V.walkStop(); else V.walkStart(); return true; }
+  if (walk.on && e.key === 'Escape') { V.walkStop(); return true; }
   if (V.active && (e.key === '+' || e.key === '=')) { zoom(1 / 1.15); return true; }
   if (V.active && e.key === '-') { zoom(1.15); return true; }
   return false;
@@ -507,8 +642,9 @@ addEventListener('pointerdown', e => {
   }
   if (pointers.size > 2) return;
   cam.spin = false;
-  if (e.button === 1 || e.button === 2) { drag = { mode: 'pan', x: e.clientX, y: e.clientY }; return; }
+  if (e.button === 1 || e.button === 2) { drag = walk.on ? { mode: 'look', x: e.clientX, y: e.clientY } : { mode: 'pan', x: e.clientX, y: e.clientY }; return; }
   const tile = pick3d(e.clientX, e.clientY);
+  if (walk.on) { drag = { mode: 'pending', x: e.clientX, y: e.clientY, tile, look: true }; return; }
   if (e.shiftKey || G.tool === 'pan') { drag = { mode: 'orbit', x: e.clientX, y: e.clientY }; return; }
   if (isDragTool() && e.pointerType !== 'touch') { drag = { mode: 'paint', last: tile }; use(tile, e.clientX, e.clientY, false); return; }
   drag = { mode: 'pending', x: e.clientX, y: e.clientY, tile };
@@ -527,6 +663,14 @@ addEventListener('pointermove', e => {
     const k = cam.dist / G.H * 1.6; move(-(mx - drag.mx) * k, (my - drag.my) * k / Math.max(.35, Math.sin(cam.pitch))); drag.mx = mx; drag.my = my;
     return;
   }
+  if (drag.mode === 'look') {
+    walk.yaw -= (e.clientX - drag.x) * .006; walk.pitch = G.clamp(walk.pitch - (e.clientY - drag.y) * .005, -1.2, 1.2);
+    drag.x = e.clientX; drag.y = e.clientY; return;
+  }
+  if (walk.on && drag.mode === 'two') { // two fingers while walking: look around too
+    const [a, b] = [...pointers.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    walk.yaw -= (mx - drag.mx) * .006; walk.pitch = G.clamp(walk.pitch - (my - drag.my) * .005, -1.2, 1.2); drag.mx = mx; drag.my = my; return;
+  }
   if (drag.mode === 'pan') { const k = cam.dist / G.H * 1.6; move(-(e.clientX - drag.x) * k, (e.clientY - drag.y) * k / Math.max(.35, Math.sin(cam.pitch))); drag.x = e.clientX; drag.y = e.clientY; return; }
   if (drag.mode === 'orbit') {
     cam.yaw -= (e.clientX - drag.x) * .008; cam.pitch = G.clamp(cam.pitch + (e.clientY - drag.y) * .006, .15, 1.5);
@@ -534,6 +678,7 @@ addEventListener('pointermove', e => {
   }
   if (drag.mode === 'pending') {
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) return;
+    if (drag.look) { drag = { mode: 'look', x: drag.x, y: drag.y }; return; }
     if (isDragTool()) { const t0 = drag.tile; drag = { mode: 'paint', last: -1 }; paintTo(t0, e.clientX, e.clientY); }
     else { drag = { mode: 'orbit', x: drag.x, y: drag.y }; return; }
   }
@@ -547,5 +692,5 @@ function end(e) {
 }
 addEventListener('pointerup', end, true);
 addEventListener('pointercancel', end, true);
-addEventListener('wheel', e => { if (!mine(e)) return; stop(e); e.preventDefault(); zoom(e.deltaY < 0 ? 1 / 1.12 : 1.12); }, { capture: true, passive: false });
+addEventListener('wheel', e => { if (!mine(e)) return; stop(e); e.preventDefault(); if (walk.on) return; zoom(e.deltaY < 0 ? 1 / 1.12 : 1.12); }, { capture: true, passive: false });
 })();

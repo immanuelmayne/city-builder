@@ -27,17 +27,29 @@ const G = window.G = {
 // G.on(name, fn)            event listener          G.emit(name, ...args)
 // G.filter(name, value, ..) each listener may return a new value (undefined keeps it)
 // G.ask(name, ...args)      true as soon as one listener returns true (lets a feature take over)
+// Hooks run thousands of times per frame (per tile), so they take fixed arguments (up to 7) instead of
+// building argument arrays: fewer throwaway objects means fewer garbage-collection pauses.
 const hooks = {}, broken = new Set();
-function safe(fn, name, args) {
-  try { return fn(...args); } catch (e) {
-    if (!broken.has(fn)) { broken.add(fn); console.error(`City Builder hook "${name}" failed:`, e); }
-  }
+function report(fn, name, e) {
+  if (!broken.has(fn)) { broken.add(fn); console.error(`City Builder hook "${name}" failed:`, e); }
 }
-G.on = (name, fn) => { (hooks[name] ||= []).push(fn); return fn; };
-G.off = (name, fn) => { const l = hooks[name]; if (l) { const k = l.indexOf(fn); if (k >= 0) l.splice(k, 1); } };
-G.emit = (name, ...a) => { const l = hooks[name]; if (l) for (const f of l.slice()) safe(f, name, a); };
-G.filter = (name, v, ...a) => { const l = hooks[name]; if (l) for (const f of l) { const r = safe(f, name, [v, ...a]); if (r !== undefined) v = r; } return v; };
-G.ask = (name, ...a) => { const l = hooks[name]; if (l) for (const f of l) if (safe(f, name, a)) return true; return false; };
+G.on = (name, fn) => { hooks[name] = (hooks[name] || []).concat(fn); return fn; };
+G.off = (name, fn) => { const l = hooks[name]; if (l) hooks[name] = l.filter(f => f !== fn); };
+// (on/off replace the array, so a listener list never changes while it is being run)
+G.emit = (name, a, b, c, d, e, f, g) => {
+  const l = hooks[name]; if (!l) return;
+  for (let k = 0; k < l.length; k++) { try { l[k](a, b, c, d, e, f, g); } catch (err) { report(l[k], name, err); } }
+};
+G.filter = (name, v, a, b, c, d, e, f) => {
+  const l = hooks[name]; if (!l) return v;
+  for (let k = 0; k < l.length; k++) { try { const r = l[k](v, a, b, c, d, e, f); if (r !== undefined) v = r; } catch (err) { report(l[k], name, err); } }
+  return v;
+};
+G.ask = (name, a, b, c, d, e, f, g) => {
+  const l = hooks[name]; if (!l) return false;
+  for (let k = 0; k < l.length; k++) { try { if (l[k](a, b, c, d, e, f, g)) return true; } catch (err) { report(l[k], name, err); } }
+  return false;
+};
 
 // ---------- helpers ----------
 G.mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };

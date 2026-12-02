@@ -113,6 +113,21 @@ function check() {
   if (G.$('m-badges') && !G.$('m-badges').hidden) openWindow();
 }
 G.on('afterDay', check);
+// A challenge's ready-made town already has roads, power, people...: count those badges as done quietly,
+// with no cash, so a challenge starts with exactly its own starting money.
+let freshCity = false;
+G.on('newCity', () => { freshCity = true; });
+G.on('begin', () => {
+  if (!freshCity) return; freshCity = false;
+  scan = null;
+  const s = st();
+  for (const b of BADGES) {
+    if (s.got[b.id] != null) continue;
+    let ok = false; try { ok = !!b.test(); } catch (e) { ok = false; }
+    if (ok) s.got[b.id] = G.day;
+  }
+  scan = null;
+});
 G.on('built', (i, id) => {
   const s = st();
   if (id === 'tree') s.trees++;

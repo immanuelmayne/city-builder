@@ -57,6 +57,11 @@ function poly(p, fill) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); for (let i = 2
 const diamond = (x, y, f) => [x, y - HH * f, x + HW * f, y, x, y + HH * f, x - HW * f, y];
 function box(x, y, f, h, c) {
   const hw = HW * f, hh = HH * f;
+  if (G.far) { // zoomed far out: one shaded body + the roof (2 fills instead of 3)
+    poly([x - hw, y, x, y + hh, x + hw, y, x + hw, y - h, x, y + hh - h, x - hw, y - h], sh(c, .78));
+    poly([x, y - hh - h, x + hw, y - h, x, y + hh - h, x - hw, y - h], sh(c, 1.04));
+    return;
+  }
   poly([x - hw, y, x, y + hh, x, y + hh - h, x - hw, y - h], sh(c, .7));
   poly([x, y + hh, x + hw, y, x + hw, y - h, x, y + hh - h], sh(c, .86));
   poly([x, y - hh - h, x + hw, y - h, x, y + hh - h, x - hw, y - h], sh(c, 1.04));
@@ -84,7 +89,9 @@ function wins(x, y, f, h, base, fh, cols, seed, glass) {
   };
   for (let fi = 0; fi < 2; fi++) {
     const [ax, ay, bx, by, m] = faces[fi];
-    for (let pass = 0; pass < (night ? 2 : 1); pass++) {
+    // by day: one pass of glass windows. At night: only the lit ones (dark glass is invisible against a dark wall,
+    // and skipping it keeps big cities fast)
+    for (let pass = night ? 1 : 0; pass < (night ? 2 : 1); pass++) {
       ctx.beginPath();
       let any = false;
       for (let fl = 0; base + (fl + 1) * fh <= h - 1; fl++) {
@@ -105,6 +112,11 @@ function stripe(x, y, f, h1, h2, c) {
   ctx.fillStyle = sh(c, .92); faceQuad(x, y + hh, x + hw, y, 0, 1, h1, h2);
 }
 function tree(x, y, s, seed, tint) {
+  if (G.far) { // zoomed far out: a single blob
+    const g = G.filter('treeColor', tint || [60, 136, 58], seed);
+    ctx.fillStyle = sh(g, .95); ctx.beginPath(); ctx.arc(x, y - 8 * s, 5.5 * s, 0, 7); ctx.fill();
+    return;
+  }
   ctx.fillStyle = sh([110, 75, 45]); ctx.fillRect(x - 1 * s, y - 6 * s, 2 * s, 6 * s);
   let g = G.hsh(seed, 1, 2) < .5 ? [52, 128, 58] : [70, 145, 60];
   g = G.filter('treeColor', tint || g, seed);
@@ -113,6 +125,7 @@ function tree(x, y, s, seed, tint) {
   G.emit('treeDrawn', x, y, s, seed);
 }
 function smoke(x, y, seed, n = 4) {
+  if (G.far) return;
   ctx.fillStyle = G.light.night ? '#8a8f9c' : '#e4e4e4';
   for (let k = 0; k < n; k++) {
     const p = (G.time * .35 + k / n + seed) % 1;
@@ -284,6 +297,7 @@ function drawRoad(t, x, y, gx, gy) {
   poly(diamond(x, y, 1.02), sh(G.filter('roadColor', [78, 80, 88], t, i)));
   const E = [x + HW, y], Sv = [x, y + HH], Wv = [x - HW, y], Nv = [x, y - HH];
   const edges = [[E, Sv], [Wv, Nv], [Sv, Wv], [Nv, E]];
+  if (G.far) return;
   ctx.lineWidth = 2.5; ctx.strokeStyle = t.water ? sh([150, 110, 70]) : sh([170, 170, 165]);
   ctx.beginPath();
   for (let k = 0; k < 4; k++) if (!c[k]) {
@@ -305,10 +319,12 @@ G.roadLinks = i => { // [+x, -x, +y, -y] neighbours that are road
 };
 
 // cliff sides where the neighbour in front is lower
+const CLIFF = [140, 104, 70];
 function drawSides(t, x, y, gx, gy) {
   const N = G.N, EL = G.EL;
   const hR = gx < N - 1 ? G.map[gy * N + gx + 1].h : -2.75, hL = gy < N - 1 ? G.map[(gy + 1) * N + gx].h : -2.75;
-  const base = G.filter('cliffColor', [140, 104, 70], t);
+  if (hR >= t.h && hL >= t.h) return; // no visible side (most tiles)
+  const base = G.filter('cliffColor', CLIFF, t);
   if (hR < t.h) { const d = (t.h - hR) * EL; poly([x + HW, y, x, y + HH, x, y + HH + d, x + HW, y + d], sh(base, .95)); }
   if (hL < t.h) { const d = (t.h - hL) * EL; poly([x - HW, y, x, y + HH, x, y + HH + d, x - HW, y + d], sh(base, .78)); }
 }
@@ -433,6 +449,7 @@ G.draw = dt => {
   f = G.filter('dayFactor', f);
   const L = G.filter('light', .4 + .6 * f);
   Object.assign(G.light, { f, L, NT: 1 - f, night: f < .35 });
+  G.far = G.cam.z < .45; // simpler drawing when zoomed far out (details are too small to see)
   const W = G.W, H = G.H, DPR = G.DPR, cam = G.cam, N = G.N;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const sky = G.filter('skyColor', [120 * f + 14 * (1 - f), 178 * f + 20 * (1 - f), 212 * f + 44 * (1 - f)].map(v => v | 0));

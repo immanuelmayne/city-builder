@@ -98,6 +98,7 @@ G.on('newCity', opts => {
 G.on('welcomeText', txt => def() ? `${def().icon} Challenge: ${def().name}! Check your goals in the 🎯 panel.` : txt);
 function start(id) {
   const d = BY[id]; if (!d) return false;
+  if (G.ui.nameOk && !G.ui.nameOk()) return false;
   const nameIn = G.$('nameIn'), nm = nameIn && nameIn.value && nameIn.value.trim();
   G.ui.closeModal('challenges');
   G.newCity({ name: nm || d.city, scenario: id, size: 48, mapType: d.mapType ? d.mapType() : 'classic' });

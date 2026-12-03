@@ -57,6 +57,8 @@
   @keyframes mpop { 0% { opacity: 0; transform: translateY(-6px); } 10%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(10px); } }
   #toasts { position: fixed; left: 50%; top: 90px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; z-index: 5; }
   .toast { background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; border-radius: 12px; animation: tin .25s ease-out; max-width: 90vw; text-align: center; }
+  #nameIn.badName { border-color: #ff7a7a !important; box-shadow: 0 0 0 2px rgba(255,122,122,.45) !important; }
+  #nameErr { color: #ff8a8a; font-weight: 700; font-size: 14px; margin: 6px 2px 0; }
   .toast.good { border-color: #7dff9b; } .toast.bad { border-color: #ff7a7a; }
   @keyframes tin { from { opacity: 0; transform: translateY(-8px); } }
 
@@ -257,6 +259,7 @@
     <div id="newSetup" hidden>
       <label>Name your city</label>
       <input id="nameIn" maxlength="24" placeholder="New Immaniville">
+      <div id="nameErr" hidden>🚫 Invalid Name</div>
       <div id="startExtra"></div>
     </div>
     <button class="big primary" id="newBtn">🏗️ Build a new city</button>

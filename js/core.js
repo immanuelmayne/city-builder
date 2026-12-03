@@ -63,6 +63,18 @@ G.inb = (x, y) => x >= 0 && y >= 0 && x < G.N && y < G.N;
 G.xy = i => [i % G.N, (i / G.N) | 0];
 G.isZone = b => b === 'R' || b === 'C' || b === 'I';
 G.anchorOf = i => { const t = G.map[i]; return t && t.b === 'part' ? t.p : i; };
+// city names: no rude or potty words (also catches p00py, p.o.o.p, poooop)
+const RUDE_PART = ['poop', 'fart', 'butth', 'fuck', 'fuk', 'shit', 'bitch', 'cunt', 'asshole', 'bastard', 'damn', 'crap', 'piss', 'wank', 'twat',
+  'slut', 'whore', 'porn', 'nazi', 'penis', 'vagina', 'boob', 'nigg', 'fag', 'retard', 'dildo', 'stupid', 'idiot', 'diarrh', 'vomit', 'barf', 'booger', 'snot'];
+const RUDE_WORD = ['poo', 'poos', 'pee', 'pees', 'peepee', 'wee', 'weewee', 'butt', 'butts', 'bum', 'bums', 'ass', 'arse', 'dick', 'cock', 'sex', 'sexy', 'tit', 'tits',
+  'turd', 'turds', 'dumb', 'hell', 'suck', 'sucks', 'loser', 'puke', 'pooh', 'toot', 'stinky', 'smelly', 'dork', 'nerd'];
+const rx = w => new RegExp(w.split('').map(c => c + '+').join(''));
+const RUDE_P = RUDE_PART.map(rx), RUDE_W = RUDE_WORD.map(w => new RegExp('^' + rx(w).source + '$'));
+G.badName = name => {
+  const s = String(name || '').toLowerCase().replace(/[0@4]/g, c => ({ 0: 'o', '@': 'a', 4: 'a' })[c]).replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[5$]/g, 's').replace(/7/g, 't');
+  const squashed = s.replace(/[^a-z]/g, ''), words = s.split(/[^a-z]+/).filter(Boolean);
+  return RUDE_P.some(r => r.test(squashed)) || words.some(w => RUDE_W.some(r => r.test(w)));
+};
 G.dateText = () => `${G.MONTHS[Math.floor(G.day / 30) % 12]} ${G.day % 30 + 1}, Year ${Math.floor(G.day / 360) + 1}`;
 
 G.RES = [0, 12, 40, 110]; G.CJOB = [0, 8, 25, 60]; G.IJOB = [0, 12, 30, 70];

@@ -1,7 +1,8 @@
 // Land feature: you start owning the middle of the map and buy more land plot by plot (🗺️ Buy Land),
 // plus terraforming tools (raise, lower, level, dig water, fill water) and an Ownership overlay.
 // All prices are one-time; nothing here costs money every month.
-// State: G.ext.land = { ps: plot size, o: plot grid offset, bought: plots bought }. Ownership itself is G.owned (saved by the core).
+// Exploring (🌍 Explore new land) adds a ring of new wild land around the map once you own (nearly) all of it.
+// State: G.ext.land = { ps: plot size, o: plot grid offset, bought: plots bought, grown: times the map was made bigger }. Ownership itself is G.owned (saved by the core).
 (() => {
 'use strict';
 const PS = 8, MAXH = 8;
@@ -75,7 +76,9 @@ G.registerTool({
   id: 'buyland', icon: '🗺️', name: 'Buy Land', cat: 'land',
   tip: 'Buy a plot of land next to land you own. Prices go up a bit with every plot.',
   canPlace(i) {
-    if (G.owned[i]) return { ok: false, reason: '', quiet: true };
+    if (G.owned[i]) return G.land.canExpand() && !buyable.size
+      ? { ok: false, reason: '🌍 You own all your land! Open ⛰️ Land and tap 🌍 Explore new land to find more.' }
+      : { ok: false, reason: '', quiet: true };
     const p = plotInfo(i);
     if (!p.touches) return { ok: false, reason: '🗺️ You can only buy land next to land you already own.', cost: p.price };
     return { ok: true, cost: p.price };
@@ -91,6 +94,7 @@ G.registerTool({
     [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => G.beep(f, .14, 'triangle', .05), k * 90));
     effects.push({ b: p.b, t: 0 });
     refreshPlots();
+    if (G.land.canExpand() && !buyable.size) setTimeout(() => G.toast('🌍 You own all your land! Tap 🌍 Explore new land in ⛰️ Land to discover more.', 'good'), 1600);
     return true;
   },
 });
@@ -159,10 +163,100 @@ G.on('infoRows', (rows, i) => {
   return rows;
 });
 G.on('advisorTips', tips => {
+  if (G.land.canExpand() && !buyable.size) { tips.push(['explore', '🌍 You own all your land! Tap 🌍 Explore new land in ⛰️ Land to make the map bigger.']); return; }
   if (full || G.money < 3000) return;
   let free = 0; for (let i = 0; i < G.N * G.N; i++) if (G.owned[i] && !G.map[i].b && !G.map[i].water) free++;
   if (free < 40) tips.push(['land', '🗺️ Running out of room? Use 🗺️ Buy Land in the ⛰️ Land tools to grow your city.']);
 });
+
+// ---------- exploring: make the map bigger once you own (nearly) all of it ----------
+// Adds GROW tiles of new, unowned wild land on every side (free), up to MAXN×MAXN. Every tile index changes, so the
+// city goes through the game's own save format: serialize, move every tile by (g, g), then load it back, which
+// resets every feature's caches exactly like opening a saved city. Features that keep tile indices in G.ext move
+// them in the 'expandMap' event: G.on('expandMap', (d, remap, g) => { ... d.ext.<feature> ... }).
+const GROW = 8, MAXN = 128, NEED = .95;
+function ownedShare() { const o = G.owned; let n = 0; for (let i = 0; i < o.length; i++) n += o[i]; return o.length ? n / o.length : 1; }
+const growBy = () => Math.min(GROW, Math.floor((MAXN - G.N) / 2));
+G.land.ownedShare = ownedShare;
+G.land.canExpand = () => growBy() >= 1 && ownedShare() >= NEED;
+
+// fresh land for an N2×N2 map from this city's own map type (a new seed each time, so it isn't a copy)
+function freshLand(N2, n) {
+  const oldN = G.N, oldMap = G.map, seed = ((G.opts.seed | 0) + 7919 * n) | 0;
+  try { G.N = N2; G.genMap(seed, G.opts || {}); return G.map; } finally { G.N = oldN; G.map = oldMap; }
+}
+// heights for the new ring that join the old edge without cliffs (|Δh| <= 2 between neighbours, water stays at 0)
+function joinHeights(N2, fixed, h, water) {
+  const len = N2 * N2, lo = new Float64Array(len).fill(-1e9), hi = new Float64Array(len).fill(1e9);
+  for (let j = 0; j < len; j++) if (fixed[j]) lo[j] = hi[j] = h[j];
+  const nbs = j => { const x = j % N2, out = []; if (x > 0) out.push(j - 1); if (x < N2 - 1) out.push(j + 1); if (j >= N2) out.push(j - N2); if (j + N2 < len) out.push(j + N2); return out; };
+  for (let pass = 0, changed = true; changed && pass < 200; pass++) { // how high / low each new tile may be
+    changed = false;
+    for (let k = 0; k < len; k++) {
+      const j = pass % 2 ? len - 1 - k : k; if (fixed[j]) continue;
+      for (const n of nbs(j)) {
+        if (lo[n] - 2 > lo[j]) { lo[j] = lo[n] - 2; changed = true; }
+        if (hi[n] + 2 < hi[j]) { hi[j] = hi[n] + 2; changed = true; }
+      }
+    }
+  }
+  for (let j = 0; j < len; j++) if (!fixed[j]) {
+    if (water[j] && lo[j] > 0) water[j] = 0; // no lakes hanging on a hillside
+    h[j] = water[j] ? 0 : G.clamp(Math.round(Math.max(lo[j], Math.min(h[j], hi[j]))), 0, MAXH);
+  }
+  for (let pass = 0, changed = true; changed && pass < 200; pass++) { // smooth the new land (only ever lowers it)
+    changed = false;
+    for (let j = 0; j < len; j++) if (!fixed[j]) for (const n of nbs(j)) if (h[j] > h[n] + 2) { h[j] = h[n] + 2; changed = true; }
+  }
+}
+G.land.expand = () => {
+  if (!G.playing) return false;
+  const g = growBy();
+  if (g < 1) { G.toast('🌍 Your map is as big as it can get!'); return false; }
+  const share = ownedShare();
+  if (share < NEED) { G.fail(`🗺️ Buy more of your land first (you own ${Math.floor(share * 100)}%). Exploring opens at ${NEED * 100}%.`); return false; }
+  const N = G.N, N2 = N + 2 * g, len = N2 * N2;
+  const remap = i => i < 0 || i >= N * N ? i : (((i / N) | 0) + g) * N2 + i % N + g;
+  const d = JSON.parse(JSON.stringify(G.serialize()));
+  d.ext = d.ext || {};
+  const n = ((d.ext.land && d.ext.land.grown) || 0) + 1, gen = freshLand(N2, n);
+  const tiles = new Array(len), owned = new Uint8Array(len), fixed = new Uint8Array(len), h = new Float64Array(len), water = new Uint8Array(len);
+  for (let i = 0; i < N * N; i++) {
+    const j = remap(i), a = d.tiles[i].slice();
+    if (a[7] >= 0) a[7] = remap(a[7]); // parts of big buildings point at their (moved) anchor
+    tiles[j] = a; fixed[j] = 1; h[j] = a[6] || 0;
+    owned[j] = d.owned ? (d.owned.charCodeAt(i) === 49 ? 1 : 0) : 1;
+  }
+  for (let j = 0; j < len; j++) if (!fixed[j]) { h[j] = gen[j].h || 0; water[j] = gen[j].water ? 1 : 0; }
+  joinHeights(N2, fixed, h, water);
+  for (let j = 0; j < len; j++) if (!fixed[j]) {
+    const t = gen[j];
+    tiles[j] = [water[j], !water[j] && t.tree ? 1 : 0, '', 0, Math.round(t.v * 100), 0, h[j], -1];
+  }
+  d.N = N2; d.tiles = tiles; d.owned = Array.from(owned).join('');
+  if (d.cam) d.cam.y += 2 * g * G.HH; // keep looking at the same spot: tile (x+g, y+g) sits 2g half-tiles lower
+  const l = d.ext.land || (d.ext.land = defaults());
+  l.grown = n; l.o = (l.o + g) % l.ps; if (l.start != null) l.start += g;
+  G.emit('expandMap', d, remap, g); // features move their own saved tile indices
+  const speed = G.speed, V = G.view3d;
+  G.loadData(d);
+  G.setSpeed(speed);
+  if (V && V.cam) { V.cam.tx += g; V.cam.tz += g; if (V.walk) { V.walk.x += g; V.walk.z += g; } }
+  G.setTool('buyland');
+  G.save();
+  G.toast('🌍 New land discovered around your city! Use 🗺️ Buy Land to get it.', 'good');
+  [392, 523, 659, 784, 1047].forEach((f, k) => setTimeout(() => G.beep(f, .16, 'triangle', .05), k * 110));
+  G.emit('mapExpanded', N, N2);
+  return true;
+};
+const explore = G.registerTool({ id: 'explore', icon: '🌍', name: 'Explore new land', cat: 'land',
+  tip: 'Own (nearly) all your land? Discover new wild land all around the map. Free!',
+  unlock: () => G.land.canExpand(),
+  canPlace: () => ({ ok: false, reason: '', quiet: true }) });
+Object.defineProperty(explore, 'lockedReason', { configurable: true, get: () => growBy() < 1 ? 'your map is as big as it can get!'
+  : `buy almost all your land first (you own ${Math.floor(ownedShare() * 100)}%, exploring opens at ${NEED * 100}%).` });
+// picking the tool explores straight away, then switches to Buy Land
+G.on('toolChanged', id => { if (id === 'explore' && !G.land.expand()) G.setTool('buyland'); });
 
 // ---------- terraforming ----------
 // Change tile i to height `target`, nudging neighbours so no two neighbours differ by more than 2.

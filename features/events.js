@@ -12,6 +12,7 @@ const fresh = () => ({ lastParade: -999, lastFest: -999, fest: null, fwDay: -1 }
 G.on('newCity', () => { G.ext.events = fresh(); parade = null; fw.length = 0; show = 0; });
 G.on('load', () => { if (!G.ext.events) G.ext.events = fresh(); parade = null; fw.length = 0; show = 0; });
 const st = () => G.ext.events || (G.ext.events = fresh());
+G.on('expandMap', (d, remap) => { const f = d.ext.events && d.ext.events.fest; if (f) f.i = remap(f.i); }); // the map grew: move the festival park
 const pick = a => a[(Math.random() * a.length) | 0];
 const COLS = [[255, 90, 95], [255, 180, 0], [62, 193, 211], [143, 107, 255], [82, 210, 115], [255, 122, 198], [255, 255, 255]];
 const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;

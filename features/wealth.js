@@ -25,6 +25,10 @@ const st = () => G.ext.wealth || (G.ext.wealth = { k: {}, mansions: 0, tech: 0 }
 function applyKinds() { const k = st().k; for (const key in k) { const t = G.map[+key]; if (t) t.wk = k[key]; } }
 G.on('newCity', () => { G.ext.wealth = { k: {}, mansions: 0, tech: 0 }; });
 G.on('load', () => { st(); for (const t of G.map) delete t.wk; applyKinds(); });
+G.on('expandMap', (d, remap) => { // the map grew: every tile index moved
+  const w = d.ext.wealth; if (!w || !w.k) return;
+  const k = {}; for (const key in w.k) k[remap(+key)] = w.k[key]; w.k = k;
+});
 const isMansion = t => t.wk === 'm' && t.b === 'R' && t.lvl >= 1 && t.lvl <= 2;
 const isTech = t => t.wk === 't' && t.b === 'I' && t.lvl >= 1;
 G.isMansion = isMansion; G.isTech = isTech;

@@ -41,9 +41,15 @@ G.pick = (sx, sy) => {
   }
   return best;
 };
-G.clampCam = () => { const c = G.cam, N = G.N; c.x = G.clamp(c.x, -N * HW, N * HW); c.y = G.clamp(c.y, -40, N * G.TH); };
+// keep the map on screen: you can't zoom out until it is a speck, or drag it away into the blue
+G.minZoom = () => Math.max(.25, Math.min(1, .9 * Math.min((G.W || 900) / (2 * G.N * HW), (G.H || 700) / (2 * G.N * HH))));
+G.clampCam = () => {
+  const c = G.cam, N = G.N, z = c.z || 1;
+  const mx = Math.max(0, N * HW - (G.W || 900) / (2 * z) * .6), my = Math.max(0, N * HH - (G.H || 700) / (2 * z) * .6), cy = (N - 1) * HH;
+  c.x = G.clamp(c.x, -mx, mx); c.y = G.clamp(c.y, cy - my, cy + my);
+};
 G.zoomAt = (sx, sy, nz) => {
-  nz = G.clamp(nz, .25, 2.8); const a = G.s2w(sx, sy); G.cam.z = nz; const b = G.s2w(sx, sy);
+  nz = G.clamp(nz, G.minZoom(), 2.8); const a = G.s2w(sx, sy); G.cam.z = nz; const b = G.s2w(sx, sy);
   G.cam.x += a.x - b.x; G.cam.y += a.y - b.y; G.clampCam();
 };
 // a tile's position on screen, lifted by some pixels (3D mode replaces this)

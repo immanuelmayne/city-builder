@@ -791,7 +791,7 @@ V.exit = () => {
   closePicker(); V.walkStop();
   V.active = false; cam.spin = false; if (bar) { bar.hidden = true; const s = bar.querySelector('[data-a=s]'); if (s) s.classList.remove('on'); }
   if (btn) btn.classList.remove('on');
-  G.cam.x = (cam.tx - cam.tz) * G.HW; G.cam.y = (cam.tx + cam.tz - 1) * G.HH; G.cam.z = G.clamp(17 / cam.dist, .25, 2.8); G.clampCam();
+  G.cam.x = (cam.tx - cam.tz) * G.HW; G.cam.y = (cam.tx + cam.tz - 1) * G.HH; G.cam.z = G.clamp(17 / cam.dist, G.minZoom(), 2.8); G.clampCam();
   if (G.sfx) G.sfx('close');
 };
 V.toggle = () => V.active ? V.exit() : V.enter();

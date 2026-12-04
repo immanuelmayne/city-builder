@@ -214,7 +214,7 @@ function rebuild() {
     }
   }
   net.railPairs = routes.length;
-  trains = routes.map((path, k) => ({ path, s: 0, dir: 1, wait: k * .7, c: [[210, 60, 50], [40, 120, 210], [240, 170, 40]][k % 3] }));
+  trains = routes.map((path, k) => ({ path, s: 0, dir: 1, wait: k * .7, train: true, c: [[210, 60, 50], [40, 120, 210], [240, 170, 40]][k % 3] }));
   buses = []; busQueue = [];
   if (stops.length > 1) {
     // chain stops nearest-neighbour, one bus per hop (max 12)
@@ -231,6 +231,15 @@ const ensure = () => { if (net.dirty && G.map.length) rebuild(); };
 let trains = [], buses = [], busQueue = [];
 for (const ev of ['built', 'placed', 'cleared', 'destroyed', 'load', 'newCity', 'begin']) G.on(ev, () => { net.dirty = true; });
 
+// cars wait behind buses (a bus is longer than a car)
+G.on('trafficGhosts', add => {
+  const T = G.traffic; if (!T || !T.busSeg) return;
+  for (const b of buses) { const q = T.busSeg(b); if (q) add(q[0], q[1], q[2], .17, b); }
+});
+// where a train's 3 wagons are (the engine at s, the others behind it), as on screen
+const TRAIN_ROOM = .75; // wagon middles closer than this would touch
+function wagons(t, s) { const out = []; for (let w = 0; w < 3; w++) out.push(posAlong(t.path, s - t.dir * w * .62)); return out; }
+G.transit.wagons = t => wagons(t, t.s);
 function updateTransit(dt) {
   if (!G.playing) return;
   ensure();
@@ -244,18 +253,48 @@ function updateTransit(dt) {
   }
   const mult = G.speed ? Math.min(2.2, G.SPEEDS[G.speed]) : 0;
   if (!mult) return;
-  const move = (v, sp, ok) => {
+  const move = (v, sp, ok, inWay) => {
     if (v.wait > 0) { v.wait -= dt * mult; return true; }
     const k = Math.floor(v.s), cur = v.path[G.clamp(k, 0, v.path.length - 1)];
     if (!ok(cur)) return false;
-    v.s += v.dir * dt * sp * mult;
+    const step = v.dir * dt * sp * mult;
+    if (inWay && inWay(v, v.s + step)) { // something in front: wait, and if it never clears, turn round
+      v.block = (v.block || 0) + dt * mult;
+      // a train that waited too long backs out the way it came (the last wagon leads now) - unless it is
+      // still squeezed into its station, then the other train has to give way
+      const tail = v.s - v.dir * 1.24;
+      if (v.train && v.block > (v.patience || (v.patience = 3 + Math.random() * 3)) && tail >= 0 && tail <= v.path.length - 1) {
+        v.s = tail; v.dir = -v.dir; v.block = 0; v.patience = 0;
+      }
+      return true;
+    }
+    v.block = 0;
+    v.s += step;
     if (v.s >= v.path.length - 1) { v.s = v.path.length - 1; v.dir = -1; v.wait = 2; }
     else if (v.s <= 0) { v.s = 0; v.dir = 1; v.wait = 2; }
     return true;
   };
   const cong = G.traffic && G.traffic.cong;
-  buses = buses.filter(b => move(b, 1.6 / (1 + Math.max(0, ((cong && cong[b.path[Math.floor(b.s)]]) || 0) - .6)), isRoad));
-  trains = trains.filter(t => move(t, 3, isRailish));
+  // buses don't drive into the car in front of them (cars already wait behind buses)
+  const T = G.traffic, busInWay = (b, ns) => {
+    if (!T || !T.busSeg || !T.carAhead) return false;
+    const q = T.busSeg(Object.assign({}, b, { s: G.clamp(ns, 0, b.path.length - 1) }));
+    return !!q && T.carAhead(q[0], q[1], q[2] - .05, .52, b);
+  };
+  buses = buses.filter(b => move(b, 1.6 / (1 + Math.max(0, ((cong && cong[b.path[Math.floor(b.s)]]) || 0) - .6)), isRoad, busInWay));
+  // trains don't run into each other where their tracks are shared
+  const all = []; // every wagon: [x, y, train]
+  for (const t of trains) for (const q of wagons(t, t.s)) all.push([q.gx, q.gy, t]);
+  const trainInWay = (t, ns) => { // the engine would get too close to another train's wagon (and closer than now)
+    const a = posAlong(t.path, ns), b = posAlong(t.path, t.s);
+    for (const [x, y, o] of all) {
+      if (o === t) continue;
+      const dn = Math.hypot(a.gx - x, a.gy - y);
+      if (dn < TRAIN_ROOM + Math.abs(ns - t.s) && dn < Math.hypot(b.gx - x, b.gy - y)) return true; // (the other train may move this frame too)
+    }
+    return false;
+  };
+  trains = trains.filter(t => move(t, 3, isRailish, trainInWay));
 }
 G.on('frame', updateTransit);
 

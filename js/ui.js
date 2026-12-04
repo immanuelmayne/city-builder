@@ -20,8 +20,9 @@ G.ui = {};
 let openCat = '';
 G.buildToolbar = () => {
   const bar = $('tools'); bar.innerHTML = '';
-  const main = G.tools.filter(t => !t.cat && G.toolUnlocked(t) && t.id !== 'pan');
-  const cats = Object.keys(G.CATS).filter(c => G.tools.some(t => t.cat === c));
+  const main = G.tools.filter(t => !t.cat && G.toolUnlocked(t) && t.id !== 'pan' && (!G.viewOnly || t.id === 'inspect'));
+  const cats = G.viewOnly ? [] : Object.keys(G.CATS).filter(c => G.tools.some(t => t.cat === c)); // looking at a shared city: Inspect + Move only
+  if (G.viewOnly) openCat = '';
   const add = (el) => bar.appendChild(el);
   const btn = (icon, name, sub, on, fn, title, locked) => {
     const b = document.createElement('button'); b.className = 'tool' + (on ? ' on' : '') + (locked ? ' locked' : '');
@@ -50,7 +51,7 @@ G.buildToolbar = () => {
 };
 G.on('toolsChanged', () => { if ($('tools')) G.buildToolbar(); });
 G.setTool = id => {
-  if (!G.TOOL[id]) id = 'inspect';
+  if (!G.TOOL[id] || (G.viewOnly && id !== 'pan')) id = 'inspect';
   G.tool = id;
   G.buildToolbar();
   const T = G.TOOL[id];
@@ -204,8 +205,8 @@ G.on('overlaysChanged', () => { if ($('overlay')) buildOverlays(); });
 G.initUI = () => {
   buildOverlays();
   document.querySelectorAll('#speeds button').forEach(b => b.onclick = () => G.setSpeed(+b.dataset.s));
-  $('taxUp').onclick = () => { G.tax = Math.min(20, G.tax + 1); G.recompute(); G.updateUI(); };
-  $('taxDn').onclick = () => { G.tax = Math.max(0, G.tax - 1); G.recompute(); G.updateUI(); };
+  $('taxUp').onclick = () => { if (G.viewOnly) return; G.tax = Math.min(20, G.tax + 1); G.recompute(); G.updateUI(); };
+  $('taxDn').onclick = () => { if (G.viewOnly) return; G.tax = Math.max(0, G.tax - 1); G.recompute(); G.updateUI(); };
   $('overlay').onchange = e => { G.overlay = e.target.value; e.target.blur(); };
   $('dayBtn').onclick = () => { G.dayCycle = !G.dayCycle; $('dayBtn').classList.toggle('on', !G.dayCycle); G.toast(G.dayCycle ? '🌗 Day and night on' : '☀️ Always daytime'); };
   $('sndBtn').onclick = () => { G.sound = !G.sound; $('sndBtn').textContent = G.sound ? '🔊' : '🔇'; };

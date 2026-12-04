@@ -488,6 +488,7 @@ G.fail = (msg, quiet) => {
 };
 G.applyTool = (i, dragging) => {
   if (i < 0) return false;
+  if (G.viewOnly && G.tool !== 'inspect') return false; // a shared city is only for looking (features/share.js)
   const T = G.TOOL[G.tool];
   if (!T || G.tool === 'pan') return false;
   if (G.tool === 'inspect') { G.sel = G.anchorOf(i); G.renderInfo(); return true; }
@@ -580,7 +581,7 @@ G.serialize = () => {
   return d;
 };
 G.save = () => {
-  if (!G.playing) return false;
+  if (!G.playing || G.viewOnly) return false; // never save someone else's shared city over your own
   if (!G.cityId) G.cityId = newId();
   const id = G.cityId;
   try { localStorage.setItem(G.cityKey(id), JSON.stringify(G.serialize())); }
@@ -618,6 +619,7 @@ G.loadData = d => {
   G.begin();
 };
 G.newCity = (opts = {}) => {
+  if (G.viewOnly) return false;
   opts = Object.assign({ name: 'New Immaniville', seed: (Math.random() * 1e9) | 0, size: 48, mapType: 'classic' }, opts);
   opts = G.filter('newCityOpts', opts);
   if (G.playing) G.save(); // keep the city you were playing

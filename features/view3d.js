@@ -15,7 +15,7 @@ const walk = V.walk = { on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, jx: 0, jy
 const EYE = .09; // eye height (a house is about .3 tall)
 
 // ---------- mesh builder ----------
-// vertex: position(3) normal(3) colour(3) uv(3: u, v, kind 0 plain / 1 windows / 2 water)
+// vertex: position(3) normal(3) colour(3) uv(3: u, v, kind 0 plain / 1 windows / 2 water / 3 grass / 4 lamp, glows at night / 5 lamp light on the road)
 const mk = () => ({ buf: new Float32Array(1 << 16), n: 0 });
 let B = mk();
 function ensure(k) { if (B.n + k > B.buf.length) { const b = new Float32Array(Math.max(B.buf.length * 2, B.n + k)); b.set(B.buf.subarray(0, B.n)); B.buf = b; } }
@@ -89,8 +89,34 @@ const pick = (arr, v) => arr[Math.min(arr.length - 1, (v * arr.length) | 0)];
 let hTop = new Float32Array(0); // top of whatever is on each tile (for picking)
 const groundY = i => { const t = G.map[i]; return t.h * ELU() - (t.water ? .08 : 0); };
 
+// Every lot looks a bit different. The seed is the same one the 2D view uses (gx * 131 + gy), so both views agree.
+const SIGNS = [[220, 60, 60], [40, 150, 90], [60, 110, 210], [240, 160, 30], [170, 70, 190]];
+const CARS = G.CAR_COLORS || [[220, 60, 60], [60, 120, 220], [240, 240, 240]];
+const seedOf = i => (i % G.N) * 131 + ((i / G.N) | 0);
+function roofThings(x, z, top, f, seed, kinds = 3) { // water tank, air-conditioning boxes or an aerial on a flat roof
+  const r = G.hsh(seed, 5, 9) * kinds, hw = f * .5;
+  if (r < 1) { const tx = x - hw * .4, tz = z - hw * .3; box(tx, tz, .1, .1, top, .08, [90, 90, 95]); cyl(tx, tz, top + .08, .08, .16, [150, 112, 80], 8); return top + .3; }
+  if (r < 2) { box(x + hw * .35, z - hw * .2, .13, .1, top, 3 * PX, [205, 207, 212]); box(x - hw * .3, z + hw * .25, .1, .1, top, 2.5 * PX, [190, 192, 198]); return top + .1; }
+  box(x + hw * .3, z + hw * .3, .015, .015, top, 12 * PX, [110, 110, 115]); box(x + hw * .3, z + hw * .3, .12, .01, top + 9 * PX, .01, [110, 110, 115]); return top + 12 * PX;
+}
+function slabs(x, z, w, y, h, fh, c) { // balcony slabs sticking out all round, one per floor
+  for (let fl = 1; fl * fh < h - 2 * PX; fl++) box(x, z, w + .05, w + .05, y + fl * fh - .3 * PX, 1.2 * PX, c.map(v => v * .92));
+}
+function drive(i, x, z, y, seed) { // driveway to the nearest road (and maybe the family car); returns the side or -1
+  const c = G.roadLinks(i), k = c[0] ? 0 : c[2] ? 2 : c[1] ? 1 : c[3] ? 3 : -1;
+  if (k < 0) return -1;
+  const R = [[.12, .12, .5, .32], [-.5, .12, -.12, .32], [.12, .12, .32, .5], [.12, -.5, .32, -.12]][k];
+  flat(x + R[0], z + R[1], x + R[2], z + R[3], y + .004, C([170, 168, 160]));
+  if (G.hsh(seed, 8, 1) < .55) { const along = k < 2, cx = x + (R[0] + R[2]) / 2, cz = z + (R[1] + R[3]) / 2, col = CARS[(G.hsh(seed, 8, 2) * CARS.length) | 0];
+    box(cx, cz, along ? .2 : .12, along ? .12 : .2, y, .06, col); box(cx, cz, along ? .11 : .1, along ? .1 : .11, y + .06, .04, col.map(v => v * .8)); }
+  return k;
+}
+function fence(x, z, y, col, skip) { // low fence along the +x and +z edges (the front in the normal view)
+  if (skip !== 2) box(x, z + .47, .94, .015, y, .05, col);
+  if (skip !== 0) box(x + .47, z, .015, .94, y, .05, col);
+}
 function zone(t, i, x, z, y) {
-  const v = t.v, L = t.lvl;
+  const v = t.v, L = t.lvl, seed = seedOf(i), r1 = G.hsh(seed, 3, 1), r2 = G.hsh(seed, 3, 2);
   if (G.isMansion && G.isMansion(t)) {
     const top = box(x, z - .05, .74, .56, y, 17 * PX, [238, 228, 210], true);
     flat(x - .35, z + .28, x - .05, z + .44, y + .01, C([90, 190, 235]), 2);
@@ -101,25 +127,130 @@ function zone(t, i, x, z, y) {
     return box(x, z, .3, .3, top, .08, [230, 240, 250]);
   }
   if (t.b === 'R') {
-    if (L === 1) { tree(x + .3, z - .3, y, .8, i); const top = box(x - .05, z + .05, .5, .5, y, 9 * PX, pick(WALLS, v), true); return gable(x - .05, z + .05, .58, .56, top, 10 * PX, pick(ROOFS, v)); }
-    if (L === 2) { const top = box(x, z, .68, .68, y, 20 * PX, pick(WALLS, v), true); return gable(x, z, .76, .74, top, 13 * PX, pick(ROOFS, v)); }
-    if (L >= 3) { const top = box(x, z, .74, .74, y, 46 * PX, pick([[200, 190, 175], [180, 150, 130], [170, 185, 200]], v), true); return box(x + .15, z, .2, .2, top, 5 * PX, [150, 150, 150]); }
+    if (L === 1) { // house with garden, fence, driveway and chimney
+      const f = .46 + r1 * .1, h = (8 + ((r2 * 4) | 0)) * PX, k = drive(i, x, z, y, seed);
+      fence(x, z, y, r2 < .5 ? [250, 250, 245] : [150, 110, 75], k);
+      tree(x + .3, z - .3, y, .8, i);
+      if (r2 > .6) tree(x - .32, z + .3, y, .55, i + 7);
+      const top = box(x - .05, z + .05, f, f, y, h, pick(WALLS, v), true);
+      box(x - .05 + f * .25, z + .05 - f * .2, .07, .07, top, 12 * PX, [150, 80, 70]);
+      return gable(x - .05, z + .05, f + .08, f + .06, top, 10 * PX, pick(ROOFS, v));
+    }
+    if (L === 2) {
+      if (r1 < .5) { const top = box(x, z, .68, .68, y, 20 * PX, pick(WALLS, v), true); return gable(x, z, .76, .74, top, 13 * PX, pick(ROOFS, v)); }
+      const w = pick(WALLS, v), h = (24 + ((r2 * 4) | 0)) * PX, top = box(x, z, .7, .7, y, h, w, true);
+      slabs(x, z, .7, y, h, 8 * PX, w); box(x, z, .72, .72, top - 1.5 * PX, 1.5 * PX - .006, [150, 150, 150]); // top trim (just under the roof, no flicker)
+      return roofThings(x, z, top, .7, seed, 2);
+    }
+    if (L >= 3) { // apartment tower with balconies
+      const c = pick([[200, 190, 175], [180, 150, 130], [170, 185, 200], [215, 205, 190]], v), f = .7 + r1 * .06, h = (38 + ((r2 * 18) | 0)) * PX;
+      const top = box(x, z, f, f, y, h, c, true); slabs(x, z, f, y, h, 9 * PX, c); box(x, z, f + .02, f + .02, top - 2 * PX, 2 * PX - .006, [140, 140, 140]);
+      return roofThings(x, z, top, f, seed);
+    }
   } else if (t.b === 'C') {
-    if (L === 1) { const c = pick([[230, 220, 200], [220, 190, 160], [200, 220, 230]], v); box(x, z, .78, .78, y, 13 * PX, c, true); return box(x, z, .8, .8, y + 9 * PX, 3 * PX, pick([[220, 60, 60], [40, 150, 90], [60, 110, 210]], v)) + 1 * PX; }
-    if (L === 2) return box(x, z, .74, .74, y, 30 * PX, pick([[110, 150, 200], [150, 160, 175], [90, 170, 175]], v), true);
-    if (L >= 3) {
-      const c = pick([[90, 130, 190], [120, 135, 160], [70, 150, 160]], v);
-      let top = box(x, z, .66, .66, y, 60 * PX, c, true); top = box(x, z, .44, .44, top, 14 * PX, c, true);
-      box(x, z, .03, .03, top, 15 * PX, [200, 200, 200]); return box(x, z, .07, .07, top + 15 * PX, .06, [255, 60, 60]);
+    if (L === 1) { // shop with a striped awning and a sign, sometimes with its own car park
+      const c = pick([[230, 220, 200], [220, 190, 160], [200, 220, 230]], v), sc = SIGNS[(r2 * SIGNS.length) | 0];
+      let cx = x, cz = z, f = .78;
+      if (r1 < .4) { cx = x - .12; cz = z - .05; f = .58; for (let k = 0; k <= 5; k++) { const px = x - .42 + k * .144; flat(px - .007, z + .18, px + .007, z + .42, y + .004, C([235, 235, 230])); } }
+      const top = box(cx, cz, f, f, y, 13 * PX, c, true);
+      box(cx, cz, f + .06, f + .06, y + 9 * PX, 3 * PX, sc);
+      for (let k = 0; k < 4; k++) { const a = -f / 2 + (k * 2 + .5) * f / 8; box(cx + a, cz + f / 2 + .03, f / 8, .012, y + 9 * PX, 3 * PX + .002, [245, 245, 240]); box(cx + f / 2 + .03, cz + a, .012, f / 8, y + 9 * PX, 3 * PX + .002, [245, 245, 240]); }
+      box(cx + f / 2 - .02, cz, .02, f * .6, top, 5 * PX, sc); // sign on the roof edge
+      return f > .6 ? roofThings(cx, cz, top, f, seed, 2) : top + 5 * PX;
+    }
+    if (L === 2) { // office block
+      const c = pick([[110, 150, 200], [150, 160, 175], [90, 170, 175], [175, 165, 150]], v), h = (26 + ((r2 * 12) | 0)) * PX;
+      const top = box(x, z, .74, .74, y, h, c, true); box(x, z, .75, .75, y, 5 * PX, [70, 80, 95]);
+      return roofThings(x, z, top, .74, seed, 2);
+    }
+    if (L >= 3) { // skyscraper: taller where land is worth more (downtown)
+      const c = pick([[90, 130, 190], [120, 135, 160], [70, 150, 160]], v), val = G.des ? G.des[i] || 0 : .5, h = (52 + ((val * 30 + r2 * 10) | 0)) * PX;
+      if (r1 < .4) {
+        let top = box(x, z, .66, .66, y, h, c, true); top = box(x, z, .44, .44, top, 14 * PX, c, true);
+        box(x, z, .03, .03, top, 15 * PX, [200, 200, 200]); return box(x, z, .07, .07, top + 15 * PX, .06, [255, 60, 60]);
+      }
+      if (r1 < .75) { const top = box(x, z, .7, .7, y, h, c, true); box(x, z, .72, .72, top - 3 * PX, 3 * PX - .006, [220, 225, 235]); return roofThings(x, z, top, .7, seed, 2); }
+      const base = box(x, z, .8, .8, y, 18 * PX, [170, 175, 185], true), top = box(x, z, .52, .52, base, h - 18 * PX, c, true);
+      return roofThings(x, z, top, .52, seed + 2);
     }
   } else if (t.b === 'I') {
-    if (L === 1) { const top = box(x, z, .8, .8, y, 10 * PX, [160, 120, 90]); return gable(x, z, .86, .86, top, 9 * PX, [110, 110, 120]); }
-    if (L === 2) { const top = box(x, z, .8, .8, y, 16 * PX, [175, 160, 130]); box(x, z, .82, .82, y + 11 * PX, 2 * PX, [200, 150, 40]); box(x + .25, z - .25, .14, .14, top, 18 * PX, [150, 80, 70]); return top; }
-    if (L >= 3) { const top = box(x, z, .86, .86, y, 20 * PX, [150, 155, 160]); box(x, z, .88, .88, y + 14 * PX, 2 * PX, [230, 180, 40]); box(x - .22, z - .22, .14, .14, top, 24 * PX, [160, 90, 70]); box(x + .22, z + .22, .14, .14, top, 24 * PX, [160, 90, 70]); return top + 24 * PX; }
+    const bays = (cx, cz, f, n, hd) => { for (let k = 0; k < n; k++) box(cx + f / 2 + .006, cz - f / 2 + (k + .5) * f / n, .012, f / n * .6, y, hd, [70, 72, 80]); };
+    if (L === 1) { const f = .74 + r1 * .08, top = box(x, z, f, f, y, 10 * PX, [160 + r2 * 30 | 0, 120, 90]); bays(x, z, f, 3, 6 * PX); return gable(x, z, f + .06, f + .06, top, 9 * PX, [110, 110, 120]); }
+    if (L === 2) { const top = box(x, z, .8, .8, y, 16 * PX, [175, 160, 130]); bays(x, z, .8, 3, 8 * PX); box(x, z, .82, .82, y + 11 * PX, 2 * PX, [200, 150, 40]); box(x + .25, z - .25, .14, .14, top, 18 * PX, [150, 80, 70]);
+      if (r1 < .5) box(x - .2, z + .1, .16, .16, top, 3 * PX, [160, 165, 170]); return top; }
+    if (L >= 3) {
+      if (r1 < .4) { const top = box(x - .08, z - .08, .66, .66, y, 20 * PX, [150, 155, 160]); bays(x - .08, z - .08, .66, 2, 9 * PX); box(x - .08, z - .08, .68, .68, y + 14 * PX, 2 * PX, [230, 180, 40]);
+        cyl(x + .3, z + .3, y, .17, 12 * PX, [215, 215, 210], 10); box(x - .3, z - .3, .14, .14, top, 24 * PX, [160, 90, 70]); return top + 24 * PX; }
+      const top = box(x, z, .86, .86, y, 20 * PX, [150, 155, 160]); bays(x, z, .86, 3, 9 * PX); box(x, z, .88, .88, y + 14 * PX, 2 * PX, [230, 180, 40]); box(x - .22, z - .22, .14, .14, top, 24 * PX, [160, 90, 70]); box(x + .22, z + .22, .14, .14, top, 24 * PX, [160, 90, 70]); return top + 24 * PX;
+    }
   }
   // empty zone: a tinted square
   flat(x - .42, z - .42, x + .42, z + .42, y + .004, C(ZT[t.b] || [200, 200, 200], .9));
   return y;
+}
+// roads: asphalt, raised sidewalks with kerbs, lane lines or zebra crossings, street lamps, trees and traffic lights
+const SWW = .17, SWH = .012; // sidewalk width and height
+function road3d(i, t, x0, z0, x, z, y) {
+  let ry = y + .006;
+  if (t.water) { ry = y + .14; box(x, z, .2, .2, y - .3, .44, [120, 95, 70]); }
+  flat(x0, z0, x0 + 1, z0 + 1, ry, C(G.filter('roadColor', [78, 80, 88], t, i)));
+  const c = G.roadLinks(i), n = c[0] + c[1] + c[2] + c[3], a = .5 - SWW, wc = t.water ? [150, 110, 70] : [190, 188, 180];
+  const slab = (u0, v0, u1, v1) => box(x + (u0 + u1) / 2, z + (v0 + v1) / 2, u1 - u0, v1 - v0, ry, t.water ? .03 : SWH, wc);
+  if (!c[0]) slab(a, -.5, .5, .5); if (!c[1]) slab(-.5, -.5, -a, .5); if (!c[2]) slab(-.5, a, .5, .5); if (!c[3]) slab(-.5, -.5, .5, -a);
+  if (c[0] && c[3]) slab(a, -.5, .5, -a); if (c[0] && c[2]) slab(a, a, .5, .5); if (c[1] && c[2]) slab(-.5, a, -a, .5); if (c[1] && c[3]) slab(-.5, -.5, -a, -a);
+  if (n >= 3) { // zebra crossings on every arm
+    const W = C([238, 238, 232]);
+    for (let k = 0; k < 4; k++) if (c[k]) for (let s = 0; s < 5; s++) {
+      const w0 = -a + .05 + s * (2 * a - .1) / 5, w1 = w0 + (2 * a - .1) / 10;
+      if (k === 0) flat(x + .3, z + w0, x + .46, z + w1, ry + .003, W); else if (k === 1) flat(x - .46, z + w0, x - .3, z + w1, ry + .003, W);
+      else if (k === 2) flat(x + w0, z + .3, x + w1, z + .46, ry + .003, W); else flat(x + w0, z - .46, x + w1, z - .3, ry + .003, W);
+    }
+  } else { // thin dashed middle line
+    const line = C([235, 205, 90]);
+    for (const [p, q] of [[.06, .2], [.3, .44]]) {
+      if (c[0]) flat(x + p, z - .008, x + q, z + .008, ry + .004, line); if (c[1]) flat(x - q, z - .008, x - p, z + .008, ry + .004, line);
+      if (c[2]) flat(x - .008, z + p, x + .008, z + q, ry + .004, line); if (c[3]) flat(x - .008, z - q, x + .008, z - p, ry + .004, line);
+    }
+  }
+  if (t.water) return ry;
+  const gx = i % G.N, gy = (i / G.N) | 0, top = ry + SWH, m = .5 - SWW / 2;
+  if (n >= 3) { // traffic lights on two corners, taking turns
+    const go = ((G.time / 4 + (gx * 3 + gy) * .37) % 1) < .5;
+    for (const [s, g] of [[-1, go], [1, !go]]) {
+      const px = x + s * m, pz = z + s * m;
+      box(px, pz, .025, .025, top, .38, [60, 62, 70]); box(px, pz, .06, .06, top + .38, .16, [40, 42, 48]);
+      box(px, pz, .065, .065, top + (g ? .4 : .48), .05, g ? [60, 255, 106] : [255, 59, 48]);
+    }
+  } else if (n === 2 && ((c[0] && c[1]) || (c[2] && c[3]))) {
+    const along = c[0], k = (gx * 7 + gy * 3) % 4, side = (gx + gy) % 2 ? 1 : -1, s = m * side;
+    const px = along ? x : x + s, pz = along ? z + s : z;
+    if (k === 0 || k === 2) { // street lamp leaning over the road; its lamp glows at night (kind 4)
+      const hx = along ? x : x + s * .6, hz = along ? z + s * .6 : z, H = .46;
+      box(px, pz, .022, .022, top, H, [70, 72, 80]);
+      box((px + hx) / 2, (pz + hz) / 2, along ? .03 : Math.abs(px - hx) + .03, along ? Math.abs(pz - hz) + .03 : .03, top + H, .02, [70, 72, 80]);
+      box(hx, hz, .07, .07, top + H - .02, .025, [90, 92, 100]);
+      flat(hx - .03, hz - .03, hx + .03, hz + .03, top + H + .006, C([225, 225, 215]), 4);
+      pool(hx, hz, ry + .002, .3, C(G.filter('roadColor', [78, 80, 88], t, i)));
+    } else if (k === 1) tree(px, pz, top, .5, i * 5);
+  }
+  return ry;
+}
+// a round pool of lamp light on the road: invisible by day, warm at night (kind 5; u = 0 in the middle, 1 at the edge)
+function pool(cx, cz, y, r, col) {
+  const S = 10; ensure(S * 36);
+  for (let k = 0; k < S; k++) {
+    const a0 = k / S * Math.PI * 2, a1 = (k + 1) / S * Math.PI * 2;
+    v(cx, y, cz, 0, 1, 0, col, 0, 0, 5); v(cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r, 0, 1, 0, col, 1, 0, 5); v(cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r, 0, 1, 0, col, 1, 0, 5);
+  }
+}
+// sand along the water on open land
+function sand(i, gx, gz, x0, z0, y) {
+  const N = G.N, m = G.map, t = m[i], w = .16, col = C(G.filter('sandColor', [226, 210, 160]));
+  const on = j => m[j].water && m[j].h === t.h && m[j].b !== 'road';
+  if (gx < N - 1 && on(i + 1)) flat(x0 + 1 - w, z0, x0 + 1, z0 + 1, y + .003, col);
+  if (gx > 0 && on(i - 1)) flat(x0, z0, x0 + w, z0 + 1, y + .003, col);
+  if (gz < N - 1 && on(i + N)) flat(x0, z0 + 1 - w, x0 + 1, z0 + 1, y + .003, col);
+  if (gz > 0 && on(i - N)) flat(x0, z0, x0 + 1, z0 + w, y + .003, col);
 }
 
 // buildings (x, z = middle of the footprint, s = size in tiles)
@@ -235,7 +366,8 @@ V.buildMesh = () => {
     }
     if (o) { const oc = parseRGBA(o.color(i)); if (oc) g = g.map((c, k) => c * (1 - oc[3]) + oc[k] * oc[3]); }
     if (!G.owned[i]) g = g.map(c => c * .55);
-    flat(x0, z0, x0 + 1, z0 + 1, y, C(g), t.water ? 2 : 0);
+    flat(x0, z0, x0 + 1, z0 + 1, y, C(g), t.water ? 2 : !t.b || t.b === 'R' || t.b === 'park' ? 3 : 0); // 3 = grass texture
+    if (!t.water && !t.b && !o && G.owned[i]) sand(i, gx, gz, x0, z0, y);
     // cliffs down to lower neighbours, and the sides of the map
     const nb = [[1, 0, x0 + 1, z0, x0 + 1, z0 + 1], [-1, 0, x0, z0 + 1, x0, z0], [0, 1, x0 + 1, z0 + 1, x0, z0 + 1], [0, -1, x0, z0, x0 + 1, z0]];
     for (const [dx, dz, ax, az, bx, bz] of nb) {
@@ -246,22 +378,7 @@ V.buildMesh = () => {
     if (!t.b && t.tree) { tree(x - .22, z + .12, y, .9, i * 3); tree(x + .18, z - .14, y, .8, i * 3 + 1); tree(x + .16, z + .24, y, 1, i * 3 + 2); hTop[i] = y + .4; continue; }
     if (!t.b || t.b === 'part') continue;
     if (t.b === 'ferris') wheels.push(i);
-    if (t.b === 'road') {
-      let ry = y + .006;
-      if (t.water) { ry = y + .14; box(x, z, .2, .2, y - .3, .44, [120, 95, 70]); }
-      flat(x0, z0, x0 + 1, z0 + 1, ry, C(G.filter('roadColor', [78, 80, 88], t, i)));
-      const c = G.roadLinks(i), line = C([235, 205, 90]);
-      for (const [a, b] of [[.06, .2], [.3, .44]]) { // thin dashed middle line
-        if (c[0]) flat(x + a, z - .008, x + b, z + .008, ry + .004, line); if (c[1]) flat(x - b, z - .008, x - a, z + .008, ry + .004, line);
-        if (c[2]) flat(x - .008, z + a, x + .008, z + b, ry + .004, line); if (c[3]) flat(x - .008, z - b, x + .008, z - a, ry + .004, line);
-      }
-      const kerb = C(t.water ? [150, 110, 70] : [170, 170, 165]);
-      if (!c[0]) box(x0 + .97, z, .05, 1, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
-      if (!c[1]) box(x0 + .03, z, .05, 1, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
-      if (!c[2]) box(x, z0 + .97, 1, .05, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
-      if (!c[3]) box(x, z0 + .03, 1, .05, ry, .03, t.water ? [150, 110, 70] : [170, 170, 165]);
-      void kerb; hTop[i] = ry; continue;
-    }
+    if (t.b === 'road') { hTop[i] = road3d(i, t, x0, z0, x, z, y); continue; }
     if (t.b === 'rail') { rail(i, x, z, y); continue; }
     if (rising.has(i)) { risingTiles.push([i, gx, gz, x, z, y]); continue; } // drawn growing, every frame
     let top = y;
@@ -285,9 +402,12 @@ void main(){vN=nm;vC=c;vUV=uv;vP=p;gl_Position=M*vec4(p,1.);}`;
 const FS = `precision highp float;varying vec3 vN;varying vec3 vC;varying vec3 vUV;varying vec3 vP;
 uniform vec3 sun;uniform vec3 tint;uniform vec3 sky;uniform vec3 eye;uniform float L;uniform float night;uniform float time;uniform float alpha;uniform float fog0;uniform float fog1;
 float hs(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
-void main(){vec3 n=normalize(vN);float d=max(dot(n,sun),0.);vec3 col=vC*(.6+.45*d);
- if(vUV.z>1.5){col*=.9+.08*sin(time*1.4+vP.x*.7+vP.z*.45);}
+void main(){vec3 n=normalize(vN);float d=max(dot(n,sun),0.);vec3 col=vC*(.56+.45*d+.05*n.y);
+ if(vUV.z>1.5&&vUV.z<2.5){col*=.9+.08*sin(time*1.4+vP.x*.7+vP.z*.45);}
+ if(vUV.z>2.5&&vUV.z<3.5){col*=.94+.1*hs(floor(vP.xz*7.))-.04*hs(floor(vP.xz*2.3));}
  col*=L*tint;
+ if(vUV.z>3.5&&vUV.z<4.5&&night>.5)col=vec3(1.,.93,.7);
+ if(vUV.z>4.5&&night>.5)col+=vec3(.42,.34,.18)*(1.-vUV.x)*(1.-vUV.x);
  if(vUV.z>.5&&vUV.z<1.5){vec2 g=vec2(vUV.x/.2,vUV.y/.28);vec2 f=fract(g);
   if(f.x>.22&&f.x<.78&&f.y>.3&&f.y<.8&&vUV.y>.05){
    if(night>.5&&hs(floor(g)+floor(vP.xz*2.)+n.xz*7.)<.55) col=vec3(1.,.85,.47); else col=mix(col,vec3(.32,.45,.6)*L,.6);}}
@@ -453,7 +573,7 @@ function drawPeds() {
     const ax = q.a % N, az = (q.a / N) | 0, dx = q.b % N - ax, dz = ((q.b / N) | 0) - az;
     const off = .41 * q.side - .035; // keep right, so people walking towards each other pass side by side
     const x = ax + .5 + dx * q.p - dz * off, z = az + .5 + dz * q.p + dx * off;
-    const ga = groundY(q.a) + (G.map[q.a].water ? .14 : 0), gb = groundY(q.b) + (G.map[q.b].water ? .14 : 0), y = ga + (gb - ga) * q.p + .006;
+    const ga = groundY(q.a) + (G.map[q.a].water ? .14 : 0), gb = groundY(q.b) + (G.map[q.b].water ? .14 : 0), y = ga + (gb - ga) * q.p + .006 + SWH; // on the sidewalk
     const step = Math.sin(G.time * 9 + q.ph) * .008 * (G.speed ? 1 : 0);
     box(x + dx * step, z + dz * step, .022, .022, y, .045, q.legs);
     box(x, z, .034, .034, y + .045, .045, q.shirt);

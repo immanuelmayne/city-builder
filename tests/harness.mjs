@@ -99,7 +99,7 @@ export function boot({ quiet = true } = {}) {
     Math, Date, JSON, Map, Set, WeakMap, Array, Object, Number, String, Boolean, Symbol, Promise, Proxy, Reflect, Error, TypeError,
     Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Uint16Array, Int16Array, Int32Array, Uint32Array, ArrayBuffer,
     parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent, structuredClone,
-    URL, Blob: class { constructor(p) { this.parts = p; } },
+    URL, crypto: globalThis.crypto, TextEncoder, Blob: class { constructor(p) { this.parts = p; } },
   };
   ctxObj.window = ctxObj; ctxObj.globalThis = ctxObj; ctxObj.self = ctxObj;
   vm.createContext(ctxObj);

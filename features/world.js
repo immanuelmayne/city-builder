@@ -38,11 +38,17 @@ box.addEventListener('click', e => {
   const b = e.target && e.target.closest && e.target.closest('button'); if (!b) return;
   if (b.dataset.wt) chosen.mapType = b.dataset.wt;
   if (b.dataset.ws) chosen.size = +b.dataset.ws;
-  try { localStorage.setItem('city-builder-world', JSON.stringify(chosen)); } catch (err) { }
+  try { localStorage.setItem(G.key('city-builder-world'), JSON.stringify(chosen)); } catch (err) { }
   renderOpts();
 });
-try { const s = JSON.parse(localStorage.getItem('city-builder-world')); if (s && SIZES.some(z => z[0] === s.size) && TYPES.some(t => t[0] === s.mapType)) chosen = s; } catch (err) { }
-renderOpts();
+const DEFAULT = Object.assign({}, chosen);
+function readChosen() { // remembered per account
+  chosen = Object.assign({}, DEFAULT);
+  try { const s = JSON.parse(localStorage.getItem(G.key('city-builder-world'))); if (s && SIZES.some(z => z[0] === s.size) && TYPES.some(t => t[0] === s.mapType)) chosen = s; } catch (err) { }
+  renderOpts();
+}
+readChosen();
+G.on('account', readChosen);
 G.ui.startOption(box);
 
 // remember which options the caller passed, so the start-screen choice only fills the gaps

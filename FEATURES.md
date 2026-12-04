@@ -10,6 +10,8 @@ The game is plain browser JavaScript, no build step, no modules (it must also ru
   If that is impossible, describe the change you need in your final report.
 - Keep feature state in `G.ext.<yourFeature>`: set it up in `G.on('newCity', ...)` and, for old saves, in
   `G.on('load', ...)` when it is missing. It is saved and loaded with the city automatically (must be JSON-safe).
+- Anything kept in `localStorage` outside a city (settings, best scores) must use `G.key('city-builder-...')` so each
+  account on the device has its own (features/accounts.js); re-read it in `G.on('account', ...)`.
 - Kid-friendly, upbeat wording, emoji icons, no copyrighted names. UI text in plain English.
 - **Money only goes down when the player chooses to spend it.** No upkeep, no monthly bills, no automatic
   repayments, no fines. Buildings have a one-time cost (`upkeep: 0`). Income (taxes, tourism, sales) is fine.

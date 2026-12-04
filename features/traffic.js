@@ -195,45 +195,84 @@ function spawn(r) {
   const k = (Math.random() * Math.max(1, Math.min(60, G.residents(t)))) | 0, g = groupOf(h, k);
   const path = pathFor(h, g); if (!path || path.length < 2) return;
   const toWork = Math.random() < r.work;
-  T.cars.push({ path: toWork ? path : path.slice().reverse(), k: 0, p: 0, sp: 2.1 + Math.random() * .8, wait: 0,
-    c: G.CAR_COLORS[(Math.random() * G.CAR_COLORS.length) | 0], home: h, who: k, toWork, gone: false });
+  const car = { path: toWork ? path : path.slice().reverse(), k: 0, p: 0, sp: 2.1 + Math.random() * .8, wait: 0,
+    c: G.CAR_COLORS[(Math.random() * G.CAR_COLORS.length) | 0], home: h, who: k, toWork, gone: false };
+  T.cars.push(car);
+  return car;
 }
 function remove(c) { c.gone = true; return false; }
+
+// who is on which road piece (a -> b, one lane each way): a tile-bucket lookup, so a car only looks at cars on
+// its own piece of road and the next one, never at every other car. Buses are in it too (they are longer).
+let occ = new Map(), stamp = 0;
+const segKey = (a, b) => a * N2 + b;
+function addOcc(key, v) { let l = occ.get(key); if (!l) occ.set(key, l = []); l.push(v); }
+function buildOcc() {
+  occ = new Map();
+  for (const c of T.cars) if (!c.gone) addOcc(segKey(c.path[c.k], c.path[c.k + 1]), c);
+  // other things on the road that cars must wait behind (buses, parades): add(from, to, howFar 0..1, extraLength)
+  G.emit('trafficGhosts', (a, b, p, len = 0, who = null) => { if (G.map[a] && G.map[b]) addOcc(segKey(a, b), { ghost: true, p, len, who }); });
+}
+// the road piece a bus is on: [from, to, how far along 0..1]
+T.busSeg = b => {
+  const n = b.path.length; if (n < 2) return null;
+  const k = G.clamp(Math.floor(b.s), 0, n - 2), f = G.clamp(b.s - k, 0, 1);
+  return b.dir > 0 ? [b.path[k], b.path[k + 1], f] : [b.path[k + 1], b.path[k], 1 - f];
+};
+// is a car (or another bus) just in front of p on road piece a -> b? (buses wait for it)
+T.carAhead = (a, b, p, gap, self) => {
+  const l = occ.get(segKey(a, b)); if (!l) return false;
+  for (const c of l) if (!c.gone && (!c.ghost || (c.who && c.who !== self)) && c.p > p && c.p - p - (c.len || 0) < gap) return true;
+  return false;
+};
+// how far the car can drive without touching anyone in front (same piece of road, or the back of the next piece)
+const onSeg = (o, a, b) => o.ghost || (o.path[o.k] === a && o.path[o.k + 1] === b);
+function limitFor(c, l, idx) {
+  const a = c.path[c.k], b = c.path[c.k + 1];
+  let lim = 9;
+  for (let j = 0; j < l.length; j++) {
+    const o = l[j]; if (o === c || o.gone || !onSeg(o, a, b)) continue;
+    if (o.p > c.p || (o.p === c.p && j < idx)) lim = Math.min(lim, o.p - GAP - (o.len || 0));
+  }
+  if (c.k + 2 < c.path.length) {
+    const n2 = c.path[c.k + 2], nl = occ.get(segKey(b, n2));
+    if (nl) for (const o of nl) if (o !== c && !o.gone && onSeg(o, b, n2)) lim = Math.min(lim, 1 + o.p - GAP - (o.len || 0));
+  }
+  return lim;
+}
+T.limitFor = c => limitFor(c, occ.get(segKey(c.path[c.k], c.path[c.k + 1])) || [], -1);
 
 function updateCars(dt) {
   if (!G.playing || !N2) return;
   const S = G.S, r = rush();
   const target = Math.floor(Math.min(MAXCARS, S.pop / 14, S.roads * .7) * r.amt);
-  for (let n = 0; n < 6 && T.cars.length < target && homes.length; n++) spawn(r);
+  buildOcc();
+  for (let n = 0; n < 6 && T.cars.length < target && homes.length; n++) {
+    const c = spawn(r); if (!c) continue;
+    const key = segKey(c.path[0], c.path[1]), l = occ.get(key);
+    if (l && l.some(o => o.p - (o.len || 0) < GAP + .05)) { T.cars.pop(); continue; } // no room to pull out yet
+    addOcc(key, c);
+  }
   const mult = G.speed ? Math.min(2.2, G.SPEEDS[G.speed]) : 0;
   if (!mult || !dt) return;
-  const m = G.map, cong = T.cong;
-  // who is on which segment (a -> b), front-most first
-  const occ = new Map();
-  for (const c of T.cars) {
-    const key = c.path[c.k] * N2 + c.path[c.k + 1];
-    let l = occ.get(key); if (!l) occ.set(key, l = []); l.push(c);
-  }
-  for (const l of occ.values()) if (l.length > 1) l.sort((a, b) => b.p - a.p);
-  for (const l of occ.values()) {
-    let ahead = null;
-    for (const c of l) {
+  const m = G.map, cong = T.cong, me = ++stamp;
+  for (const l of [...occ.values()]) {
+    if (l.length > 1) l.sort((a, b) => b.p - a.p); // front-most first
+    for (let idx = 0; idx < l.length; idx++) {
+      const c = l[idx];
+      if (c.ghost || c.gone || c.moved === me) continue;
+      c.moved = me;
       const a = c.path[c.k], b = c.path[c.k + 1];
-      if (m[a].b !== 'road' || m[b].b !== 'road') { c.gone = true; ahead = c; continue; }
+      if (m[a].b !== 'road' || m[b].b !== 'road') { c.gone = true; continue; }
       const slow = 1 / (1 + Math.max(0, cong[a] - .5) * 1.3);
-      let np = c.p + dt * c.sp * mult * Math.max(.22, slow);
-      if (ahead && !ahead.gone && ahead.k === c.k) np = Math.min(np, ahead.p - GAP);
-      if (np >= 1 && c.k + 2 < c.path.length) {
-        const nl = occ.get(b * N2 + c.path[c.k + 2]);
-        if (nl && nl.length) { const back = nl[nl.length - 1].p; np = Math.min(np, 1 + back - GAP); }
-      }
+      const np = Math.min(c.p + dt * c.sp * mult * Math.max(.22, slow), limitFor(c, l, idx));
+      // stuck for a long time (a jam that won't clear)? this driver gives up, so nobody waits forever
       if (np <= c.p + 1e-4) { c.wait += dt; if (c.wait > 7) c.gone = true; } else c.wait = 0;
       c.p = Math.max(c.p, np);
       if (c.p >= 1) {
         if (c.k + 2 >= c.path.length) c.gone = true; // arrived
-        else { c.k++; c.p -= 1; if (c.p > .99) c.p = .99; }
+        else { c.k++; c.p -= 1; if (c.p > .99) c.p = .99; addOcc(segKey(c.path[c.k], c.path[c.k + 1]), c); } // now on the next piece
       }
-      ahead = c;
     }
   }
   T.cars = T.cars.filter(c => !c.gone);

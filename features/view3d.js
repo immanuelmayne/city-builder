@@ -386,13 +386,14 @@ function dynamicParts(dt) {
   for (const s of list) { try { s.draw(); } catch (e) { } }
   ctx.restore(); G.drawCar = od; G.drawVehicle = ov;
   B = mk();
-  const N = G.N;
+  const N = G.N, near = (x, z) => walk.on && Math.abs(x - walk.x) < 3 && Math.abs(z - walk.z) < 3, solid = [];
   // buses and train wagons sit right on their road / track
   for (const [gx, gy, h, dx, dy, L, Wd, H, rgb, glass] of vans) {
     const i = Math.round(gy) * N + Math.round(gx); if (!G.map[i]) continue;
     const t = G.map[i], y = (t.water ? groundY(i) + (t.b === 'road' ? .14 : 0) : groundY(i)) + .02;
     const x = gx + .5, z = gy + .5, w = Math.abs(dx) > 0 ? L * 2 : Wd * 2, d = Math.abs(dx) > 0 ? Wd * 2 : L * 2, hh = H * PX;
     box(x, z, w, d, y, hh, rgb);
+    if (near(x, z)) solid.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
     if (glass) box(x, z, w * 1.02, d * 1.02, y + hh * .5, hh * .32, G.light.night ? [255, 216, 119] : glass);
   }
   for (const [a, b, p, col] of cars) {
@@ -402,8 +403,10 @@ function dynamicParts(dt) {
     const ya = G.map[a].water ? groundY(a) + .14 : groundY(a), yb = G.map[b].water ? groundY(b) + .14 : groundY(b);
     const y = ya + (yb - ya) * p + .01, along = Math.abs(dx) > 0;
     box(x, z, along ? .26 : .14, along ? .14 : .26, y, .08, col);
+    if (near(x, z)) solid.push(along ? [x - .13, z - .07, x + .13, z + .07] : [x - .07, z - .13, x + .07, z + .13]);
     box(x - dx * .02, z - dz * .02, along ? .14 : .12, along ? .12 : .14, y + .08, .05, col.map(c => c * .8));
   }
+  vehBoxes = solid; // you can't walk through cars, buses or trains
   risingParts();
   // moving landmark parts
   updatePeds(G.playing ? dt : 0); drawPeds();
@@ -427,9 +430,14 @@ function updatePeds(dt) {
   }
   if (peds.length > target) peds.length = target;
   const mult = G.speed ? Math.min(2, G.SPEEDS[G.speed]) : 0;
+  // one behind the other on the same pavement: the one behind slows down instead of walking through
+  const lanes = new Map(), NN = G.N * G.N;
+  for (const q of peds) { const key = (q.a * NN + q.b) * 2 + (q.side > 0 ? 1 : 0); let l = lanes.get(key); if (!l) lanes.set(key, l = []); l.push(q); }
+  for (const l of lanes.values()) if (l.length > 1) { l.sort((x, y) => y.p - x.p); for (let k = 1; k < l.length; k++) l[k].lim = l[k - 1].p - .1; }
   peds = peds.filter(q => {
     if (!G.map[q.a] || !G.map[q.b] || G.map[q.a].b !== 'road' || G.map[q.b].b !== 'road') return false;
-    q.p += dt * q.sp * mult;
+    const lim = q.lim; q.lim = undefined;
+    q.p = lim === undefined ? q.p + dt * q.sp * mult : Math.max(q.p, Math.min(q.p + dt * q.sp * mult, lim));
     while (q.p >= 1) { q.p -= 1; const nb = G.roadNbrs(q.b); if (!nb.length) return false; const fw = nb.filter(n => n !== q.a), ch = fw.length ? fw : nb; q.a = q.b; q.b = ch[(Math.random() * ch.length) | 0]; }
     return true;
   });
@@ -438,7 +446,8 @@ function drawPeds() {
   const N = G.N;
   for (const q of peds) {
     const ax = q.a % N, az = (q.a / N) | 0, dx = q.b % N - ax, dz = ((q.b / N) | 0) - az;
-    const x = ax + .5 + dx * q.p - dz * .41 * q.side, z = az + .5 + dz * q.p + dx * .41 * q.side;
+    const off = .41 * q.side - .035; // keep right, so people walking towards each other pass side by side
+    const x = ax + .5 + dx * q.p - dz * off, z = az + .5 + dz * q.p + dx * off;
     const ga = groundY(q.a) + (G.map[q.a].water ? .14 : 0), gb = groundY(q.b) + (G.map[q.b].water ? .14 : 0), y = ga + (gb - ga) * q.p + .006;
     const step = Math.sin(G.time * 9 + q.ph) * .008 * (G.speed ? 1 : 0);
     box(x + dx * step, z + dz * step, .022, .022, y, .045, q.legs);
@@ -538,6 +547,64 @@ function canStand(x, z) { // streets, parks, grass, empty zones and water (you s
   if (t.water) return true; // water, or a bridge over it
   return !a.b || !!OPEN[a.b] || (G.isZone(a.b) && !a.lvl);
 }
+// ---------- bumping into things: buildings, trees and cars are solid ----------
+const BODY = .07; // half the width of a person
+// trees drawn on a tile: [x, z, size] from the tile corner (wild trees) or from the park's middle
+const WILD_TREES = [[.28, .62, .9], [.68, .36, .8], [.66, .74, 1]], PARK_TREES = [[-.3, .25, .9], [.3, -.2, .8], [.25, .3, .75]];
+let vehBoxes = []; // [x0, z0, x1, z1] of cars, buses and trains near you (filled while drawing)
+function hitsTree(x, z, gx, gz) {
+  const N = G.N; if (gx < 0 || gz < 0 || gx >= N || gz >= N) return false;
+  const i = gz * N + gx, t = G.map[i];
+  let list = null, ox = gx, oz = gz;
+  if (!t.b && t.tree && !t.water) list = WILD_TREES;
+  else if (t.b === 'park' || t.b === 'part') {
+    const a = G.anchorOf(i); if (G.map[a].b !== 'park') return false;
+    if (a !== i) return false; // each park's trees are checked once, from its corner tile
+    const s = (G.buildings.park && G.buildings.park.size) || 1; ox = gx + s / 2; oz = gz + s / 2; list = PARK_TREES;
+  }
+  if (!list) return false;
+  for (const [tx, tz, s] of list) { const r = .1 * s + BODY, ddx = x - ox - tx, ddz = z - oz - tz; if (ddx * ddx + ddz * ddz < r * r) return true; }
+  return false;
+}
+// would a person standing at x, z bump into something?
+function blocked(x, z) {
+  const x0 = x - BODY, x1 = x + BODY, z0 = z - BODY, z1 = z + BODY;
+  if (!canStand(x0, z0) || !canStand(x1, z0) || !canStand(x0, z1) || !canStand(x1, z1)) return true; // a wall
+  const ga = Math.floor(x0), gb = Math.floor(x1), ha = Math.floor(z0), hb = Math.floor(z1);
+  for (let gz = ha; gz <= hb; gz++) for (let gx = ga; gx <= gb; gx++) if (hitsTree(x, z, gx, gz)) return true;
+  for (let k = 0; k < vehBoxes.length; k++) { const b = vehBoxes[k]; if (x1 > b[0] && x0 < b[2] && z1 > b[1] && z0 < b[3]) return true; }
+  return false;
+}
+// stuck inside something (a building was built on you, a car drove into you)? hop to the nearest free spot
+function unstick() {
+  if (!blocked(walk.x, walk.z)) return true;
+  for (let r = .04; r <= .6; r += .04) for (let a = 0; a < 16; a++) {
+    const x = walk.x + Math.cos(a / 16 * Math.PI * 2) * r, z = walk.z + Math.sin(a / 16 * Math.PI * 2) * r;
+    if (!blocked(x, z)) { walk.x = x; walk.z = z; return true; }
+  }
+  const N = G.N, cx = Math.floor(walk.x), cz = Math.floor(walk.z);
+  for (let r = 1; r <= 12; r++) { // look further and further away, tile by tile
+    let best = null, bd = 1e9;
+    for (let gz = cz - r; gz <= cz + r; gz++) for (let gx = cx - r; gx <= cx + r; gx++) {
+      if (Math.max(Math.abs(gx - cx), Math.abs(gz - cz)) !== r || gx < 0 || gz < 0 || gx >= N || gz >= N) continue;
+      const d = (gx + .5 - walk.x) ** 2 + (gz + .5 - walk.z) ** 2;
+      if (d < bd && !blocked(gx + .5, gz + .5)) { bd = d; best = [gx + .5, gz + .5]; }
+    }
+    if (best) { walk.x = best[0]; walk.z = best[1]; return true; }
+  }
+  return false; // nowhere free nearby: let you walk out
+}
+// move by dx, dz without going through anything; x and z are tried on their own so you slide along walls
+function walkMove(dx, dz) {
+  const free = unstick();
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / .04)), sx = dx / n, sz = dz / n;
+  for (let s = 0; s < n; s++) {
+    if (sx) for (const f of [1, .5, .25]) if (!free || !blocked(walk.x + sx * f, walk.z)) { walk.x += sx * f; break; }
+    if (sz) for (const f of [1, .5, .25]) if (!free || !blocked(walk.x, walk.z + sz * f)) { walk.z += sz * f; break; }
+  }
+  walk.x = G.clamp(walk.x, BODY, G.N - BODY); walk.z = G.clamp(walk.z, BODY, G.N - BODY);
+}
+V.walkBlocked = blocked; V.walkMove = walkMove; V.setVehicleBoxes = b => { vehBoxes = b; };
 const swimming = (x, z) => { const t = G.map[Math.floor(z) * G.N + Math.floor(x)]; return !!(t && t.water && t.b !== 'road'); };
 function standY(x, z) { // where your feet are (in water: below the surface, so only your head pokes out)
   const N = G.N, i = Math.floor(z) * N + Math.floor(x), t = G.map[i];
@@ -556,8 +623,7 @@ function walkStep(dt) {
   const swim = swimming(walk.x, walk.z);
   const sp = (k.has('shift') ? 3.2 : 1.4) * (swim ? .55 : 1) * dt, sx = Math.sin(walk.yaw), cz = Math.cos(walk.yaw);
   const dx = (-sx * fwd + cz * side) * sp, dz = (-cz * fwd - sx * side) * sp;
-  if (dx && canStand(walk.x + dx, walk.z)) walk.x += dx; // try each direction on its own so you slide along walls
-  if (dz && canStand(walk.x, walk.z + dz)) walk.z += dz;
+  walkMove(dx, dz); // bumps into buildings, trees and cars, and slides along them
   const nowSwim = swimming(walk.x, walk.z);
   if (nowSwim !== walk.swim) { // jumping in or climbing out
     walk.swim = nowSwim;

@@ -107,6 +107,15 @@ G.on('sprites', list => {
     }
   } });
 });
+// cars wait for the parade to go by (it fills the whole street, both ways)
+G.on('trafficGhosts', add => {
+  if (!parade) return;
+  const p = parade.path;
+  for (let k = 0; k < parade.units.length; k++) {
+    const s = parade.s - k * GAP, j = Math.floor(s); if (j < 0 || j >= p.length - 1) continue;
+    add(p[j], p[j + 1], s - j, .1); add(p[j + 1], p[j], 1 - (s - j), .1);
+  }
+});
 G.on('frame', dt => {
   if (!parade) return;
   const mult = G.speed ? Math.min(2, .6 + G.SPEEDS[G.speed] * .4) : 0;

@@ -273,6 +273,7 @@ V.buildMesh = () => {
     }
     hTop[i] = Math.max(hTop[i], top);
   }
+  G.emit('mesh3d', V.parts, 'static'); // features add their own shapes (e.g. features/skytrain.js)
   return B.n / 12;
 };
 
@@ -365,6 +366,9 @@ function pick3d(sx, sy) {
 }
 V.pick = pick3d;
 V.lastBuffer = () => B.buf.subarray(0, B.n);
+// shape makers for features: G.on('mesh3d', (P, kind) => ...) with kind 'static' (city mesh) or 'dynamic' (every frame)
+V.parts = { box, flat, cyl, wall, quad, C, groundY, PX };
+V.invalidate = () => { staticBuilt = false; }; // rebuild the city mesh on the next frame
 
 // ---------- drawing ----------
 let sig = 0, sigT = 0, staticBuilt = false, lastOverlay = '';
@@ -407,6 +411,7 @@ function dynamicParts(dt) {
     box(x - dx * .02, z - dz * .02, along ? .14 : .12, along ? .12 : .14, y + .08, .05, col.map(c => c * .8));
   }
   vehBoxes = solid; // you can't walk through cars, buses or trains
+  G.emit('mesh3d', V.parts, 'dynamic');
   risingParts();
   // moving landmark parts
   updatePeds(G.playing ? dt : 0); drawPeds();
@@ -573,6 +578,7 @@ function blocked(x, z) {
   const ga = Math.floor(x0), gb = Math.floor(x1), ha = Math.floor(z0), hb = Math.floor(z1);
   for (let gz = ha; gz <= hb; gz++) for (let gx = ga; gx <= gb; gx++) if (hitsTree(x, z, gx, gz)) return true;
   for (let k = 0; k < vehBoxes.length; k++) { const b = vehBoxes[k]; if (x1 > b[0] && x0 < b[2] && z1 > b[1] && z0 < b[3]) return true; }
+  if (G.ask('walkBlocked', x, z, BODY)) return true; // features' solid things (sky train pillars...)
   return false;
 }
 // stuck inside something (a building was built on you, a car drove into you)? hop to the nearest free spot

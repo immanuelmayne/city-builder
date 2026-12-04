@@ -37,7 +37,7 @@ const st = () => G.ext.scenario;
 const def = () => st() && BY[st().id];
 
 const readBest = () => { try { return JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch (e) { return {}; } };
-const writeBest = (id, stars) => { try { const b = readBest(); if ((b[id] || 0) < stars) { b[id] = stars; localStorage.setItem(BEST_KEY, JSON.stringify(b)); } } catch (e) { } };
+const writeBest = (id, stars) => { if (G.viewOnly) return; try { const b = readBest(); if ((b[id] || 0) < stars) { b[id] = stars; localStorage.setItem(BEST_KEY, JSON.stringify(b)); } } catch (e) { } };
 const starStr = n => '⭐'.repeat(n) + '☆'.repeat(3 - n);
 const fmtGoal = (g, v) => g.money ? '$' + G.fmt(v) : g.pct ? G.fmt(v) + '%' : G.fmt(v);
 const goalTxt = g => g.max && !g.target ? `no ${g.label}` : `${g.max ? 'at most ' : ''}${fmtGoal(g, g.target)} ${g.label}`;
@@ -108,7 +108,7 @@ function start(id) {
 // ---------- goals and finishing ----------
 const goals = () => { const d = def(); return d ? d.goals.map(g => ({ g, v: g.cur(), ok: goalMet(g) })) : []; };
 function check() {
-  const s = st(), d = def(); if (!s || !d || s.done) return null;
+  const s = st(), d = def(); if (!s || !d || s.done || G.viewOnly) return null;
   const used = G.day - s.start;
   if (goals().every(x => x.ok)) return finish(used <= s.limit * .6 ? 3 : 2, true);
   if (used >= s.limit) return finish(1, false);
@@ -182,7 +182,7 @@ G.on('updateUI', placeTracker);
 G.on('begin', () => {
   renderTracker();
   const s = st(), d = def();
-  if (s && d && !s.briefed) {
+  if (s && d && !s.briefed && !G.viewOnly) {
     s.briefed = true;
     G.ui.modal('scnBrief', `${d.icon} ${d.name}`, `<div class="scn-brief"><p>${d.blurb}</p>
       ${d.goals.map(g => `<div class="row"><span>${g.icon} Goal</span><b>${goalTxt(g)}</b></div>`).join('')}

@@ -29,6 +29,6 @@ addEventListener('resize', G.resize);
 G.resize(); G.initUI(); G.buildToolbar();
 G.genMap(12345, {}); G.recompute(); G.cam.z = .7;
 G.emit('ready');
-G.showStart();
+if (!G.ask('startup')) G.showStart(); // features/share.js opens a shared city (#see=...) instead
 requestAnimationFrame(frame);
 })();

@@ -36,8 +36,8 @@ const BY = {}; LIST.forEach(d => { BY[d.id] = d; });
 const st = () => G.ext.scenario;
 const def = () => st() && BY[st().id];
 
-const readBest = () => { try { return JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch (e) { return {}; } };
-const writeBest = (id, stars) => { try { const b = readBest(); if ((b[id] || 0) < stars) { b[id] = stars; localStorage.setItem(BEST_KEY, JSON.stringify(b)); } } catch (e) { } };
+const readBest = () => { try { return JSON.parse(localStorage.getItem(G.key(BEST_KEY))) || {}; } catch (e) { return {}; } };
+const writeBest = (id, stars) => { try { const b = readBest(); if ((b[id] || 0) < stars) { b[id] = stars; localStorage.setItem(G.key(BEST_KEY), JSON.stringify(b)); } } catch (e) { } };
 const starStr = n => '⭐'.repeat(n) + '☆'.repeat(3 - n);
 const fmtGoal = (g, v) => g.money ? '$' + G.fmt(v) : g.pct ? G.fmt(v) + '%' : G.fmt(v);
 const goalTxt = g => g.max && !g.target ? `no ${g.label}` : `${g.max ? 'at most ' : ''}${fmtGoal(g, g.target)} ${g.label}`;

@@ -18,6 +18,12 @@ ok(G.acct === null && G.accounts.list().length === 0, 'starts as guest with no a
 ok(G.cities().some(c => c.name === 'Oldtown'), 'guest sees the old city');
 
 const A = G.accounts;
+const scr = G.$('acctScreen');
+ok(scr && scr.hidden === false, 'sign-in page is shown when the game opens');
+scr.hidden = true; G.viewOnly = true; G.showStart();
+ok(scr.hidden === true, 'looking at a shared #see= city skips the sign-in page');
+G.viewOnly = false; G.showStart();
+ok(scr.hidden === false, 'sign-in page comes back for the normal start screen');
 let r = await A.create({ name: 'Poopy McFart', avatar: '🦊', color: '#7dff9b' });
 ok(r.error === '🚫 Invalid Name', `rude name refused (${r.error})`);
 r = await A.create({ name: '   ' });

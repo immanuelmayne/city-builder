@@ -21,6 +21,7 @@ const ls = () => { try { return window.localStorage || null; } catch (e) { retur
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 G.acct = null;
+let picked = false; // true once someone signed in or chose guest
 G.key = k => G.acct ? prefix(G.acct.id) + k : k;
 function useKeys() { // point the save code at the signed-in player's slots
   G.SAVE_KEY = G.key('city-builder-save-v1');
@@ -136,7 +137,7 @@ const A = G.accounts = {
   },
 };
 function setAcct(a) {
-  G.acct = a || null;
+  G.acct = a || null; picked = true;
   useKeys();
   G.emit('account', G.acct);
 }
@@ -173,6 +174,7 @@ G.on('ready', () => {
 .acCode { letter-spacing: 10px; text-align: center; font-size: 24px !important; }
 .acRow2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .acRow2 input { margin-bottom: 4px !important; }
+body.viewOnly #acctBadge { display: none !important; }
 #acctBadge { display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 20px; border: 2px solid var(--c, var(--line)); max-width: 150px; }
 #acctBadge .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acMe { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -195,11 +197,11 @@ G.on('ready', () => {
   card.addEventListener('keydown', e => { if (e.key === 'Enter') { const p = card.querySelector('.big.primary'); if (p) p.click(); } });
   ui.card = card; ui.scr = scr;
   drawBadge();
-
-  // a "#see=" share link opens a city to look at, so it skips the sign-in page
-  const hash = (typeof location !== 'undefined' && location.hash) || '';
-  if (!G.viewOnly && !hash.startsWith('#see=')) showPick();
 });
+// The sign-in page comes up with the start screen the first time. A "#see=" share link (features/share.js) opens a
+// city to look at instead of the start screen, so it skips the sign-in page; a broken link falls back to it.
+
+G.on('showStart', () => { if (!picked && !G.viewOnly && ui.card) showPick(); });
 G.on('account', drawBadge);
 G.on('accountChanged', drawBadge);
 function drawBadge() {

@@ -10,7 +10,9 @@
 // ---------- settings ----------
 const MODES = [['all', '🔊', 'Sound: effects and nature sounds'], ['fx', '🔉', 'Sound: effects only'], ['off', '🔇', 'Sound: off']];
 let mode = 'all';
-try { const m = localStorage.getItem('city-builder-sound'); if (MODES.some(x => x[0] === m)) mode = m; } catch (e) { }
+function readMode() { mode = 'all'; try { const m = localStorage.getItem(G.key('city-builder-sound')); if (MODES.some(x => x[0] === m)) mode = m; } catch (e) { } }
+readMode();
+G.on('account', () => { readMode(); applyMode(); }); // each account has its own sound setting
 function applyMode() {
   G.sound = mode !== 'off';
   const b = G.$('sndBtn'), M = MODES.find(x => x[0] === mode);
@@ -21,7 +23,7 @@ G.on('ready', () => {
   applyMode();
   G.$('sndBtn').onclick = () => {
     mode = MODES[(MODES.findIndex(x => x[0] === mode) + 1) % MODES.length][0];
-    try { localStorage.setItem('city-builder-sound', mode); } catch (e) { }
+    try { localStorage.setItem(G.key('city-builder-sound'), mode); } catch (e) { }
     applyMode();
     G.toast(MODES.find(x => x[0] === mode)[2]);
     if (G.sound) play('tool');

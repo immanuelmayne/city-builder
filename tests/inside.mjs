@@ -69,9 +69,11 @@ ok(rm && rm.kind === 'petstore' && V.room === rm, 'inside the Pet Store room');
 ok(G.$('v3room').textContent.includes('Pet Store') && !G.$('v3room').hidden, 'banner shows the name: ' + G.$('v3room').textContent);
 ok(G.indoors === true, 'no rain inside');
 ok(rm.movers.filter(q => ['dog', 'cat', 'bunny', 'fish', 'bird'].includes(q.kind)).length >= 8, 'pets: puppies, kitten, bunny, fish, bird');
-// the room's 3D shapes
+// the room's 3D shapes (city extras such as the sky train are not drawn inside)
+let cityParts = 0; const cp = G.on('mesh3d', () => { cityParts++; });
 V.mesh.begin(); rm.build(); const ns = V.mesh.count();
 V.mesh.begin(); for (let k = 0; k < 5; k++) { G.time += .2; rm.dynamic(.05); } const nd = V.mesh.count();
+G.off('mesh3d', cp); ok(cityParts === 0, 'no sky train or other city parts inside the room');
 const b2 = V.lastBuffer(); nan = false; for (let k = 0; k < b2.length; k++) if (!Number.isFinite(b2[k])) { nan = true; break; }
 ok(ns > 500 && nd > 100 && !nan, `room mesh ${ns} + moving pets ${nd} vertices, no NaN`);
 // clicking inside does not build anything in the city

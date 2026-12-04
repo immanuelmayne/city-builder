@@ -366,6 +366,9 @@ function pick3d(sx, sy) {
 }
 V.pick = pick3d;
 V.lastBuffer = () => B.buf.subarray(0, B.n);
+// shape makers for other features (features/shops.js adds 3D looks to V.ART, features/interiors.js builds rooms)
+V.ART = ART;
+V.mesh = { box, flat, wall, cyl, gable, tri, quad, C, PX, EYE, begin: () => { B = mk(); }, count: () => B.n / 12 };
 // shape makers for features: G.on('mesh3d', (P, kind) => ...) with kind 'static' (city mesh) or 'dynamic' (every frame)
 V.parts = { box, flat, cyl, wall, quad, C, groundY, PX };
 V.invalidate = () => { staticBuilt = false; }; // rebuild the city mesh on the next frame
@@ -477,7 +480,10 @@ function draw3d(dt) {
   if (cam.spin) cam.yaw += dt * .15;
   // rebuild the city shapes when something changed
   sigT -= dt; fullT -= dt;
-  if (!staticBuilt || sigT <= 0) {
+  const room = V.room; // inside a building (features/interiors.js): its room is drawn instead of the city
+  if (room) {
+    if (!room.uploaded) { B = mk(); room.build(); staticCount = B.n / 12; upload(vboS, B.buf, staticCount, gl.STATIC_DRAW); room.uploaded = true; staticBuilt = false; }
+  } else if (!staticBuilt || sigT <= 0) {
     sigT = .4;
     const s = signature(), ov = G.overlay || '';
     if (!staticBuilt || s !== sig || ov !== lastOverlay || fullT <= 0) {
@@ -486,19 +492,20 @@ function draw3d(dt) {
       if (walk.on || (picker && !picker.hidden)) makeMapImage();
     }
   }
-  const dynCount = dynamicParts(dt); upload(vboD, B.buf, dynCount, gl.DYNAMIC_DRAW);
-  const prevCount = previewParts(); upload(vboP, B.buf, prevCount, gl.DYNAMIC_DRAW);
+  const dynCount = room ? (B = mk(), room.dynamic(dt), B.n / 12) : dynamicParts(dt); upload(vboD, B.buf, dynCount, gl.DYNAMIC_DRAW);
+  const prevCount = room ? (B = mk(), 0) : previewParts(); upload(vboP, B.buf, prevCount, gl.DYNAMIC_DRAW);
   setupCamera(G.W, G.H);
-  const sky = G.filter('skyColor', [120 * f + 14 * (1 - f), 178 * f + 20 * (1 - f), 212 * f + 44 * (1 - f)].map(v => v | 0)).map(c => c / 255);
+  const sky = room ? room.sky.map(c => c / 255) : G.filter('skyColor', [120 * f + 14 * (1 - f), 178 * f + 20 * (1 - f), 212 * f + 44 * (1 - f)].map(v => v | 0)).map(c => c / 255);
   gl.viewport(0, 0, W, H);
   gl.clearColor(sky[0], sky[1], sky[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
   gl.useProgram(prog);
   gl.uniformMatrix4fv(loc.M, false, M);
   gl.uniform3fv(loc.sun, norm([.35, 1, .15])); gl.uniform3fv(loc.sky, sky); gl.uniform3fv(loc.eye, eye);
-  gl.uniform3fv(loc.tint, [1 - .18 * Lt.NT, 1 - .08 * Lt.NT, 1 + .15 * Lt.NT]);
-  gl.uniform1f(loc.L, Lt.L); gl.uniform1f(loc.night, Lt.night ? 1 : 0); gl.uniform1f(loc.time, G.time);
-  if (walk.on) { gl.uniform1f(loc.fog0, 6); gl.uniform1f(loc.fog1, G.N * 1.2); }
+  gl.uniform3fv(loc.tint, room ? [1, 1, 1] : [1 - .18 * Lt.NT, 1 - .08 * Lt.NT, 1 + .15 * Lt.NT]);
+  gl.uniform1f(loc.L, room ? 1 : Lt.L); gl.uniform1f(loc.night, Lt.night && !room ? 1 : 0); gl.uniform1f(loc.time, G.time);
+  if (room) { gl.uniform1f(loc.fog0, 30); gl.uniform1f(loc.fog1, 60); }
+  else if (walk.on) { gl.uniform1f(loc.fog0, 6); gl.uniform1f(loc.fog1, G.N * 1.2); }
   else { gl.uniform1f(loc.fog0, cam.dist * 1.3); gl.uniform1f(loc.fog1, cam.dist * 3.6 + 10); }
   gl.uniform1f(loc.alpha, 1); gl.disable(gl.BLEND); gl.depthMask(true);
   bindVBO(vboS); gl.drawArrays(gl.TRIANGLES, 0, staticCount);
@@ -511,7 +518,7 @@ function draw3d(dt) {
   ctx.setTransform(G.DPR, 0, 0, G.DPR, 0, 0);
   G.emit('drawScreen', ctx);
   G.drawFx(dt);
-  if (walk.on) drawMini();
+  if (walk.on && !room) drawMini();
 }
 
 // ---------- switching on and off ----------

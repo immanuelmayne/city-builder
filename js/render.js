@@ -88,36 +88,87 @@ function faceQuad(ax, ay, bx, by, u1, u2, h1, h2) {
 function wins(x, y, f, h, base, fh, cols, seed, glass) {
   if (G.cam.z < .5) return;
   const hw = HW * f, hh = HH * f;
-  const faces = [[x - hw, y, x, y + hh, .7], [x, y + hh, x + hw, y, .86]];
+  const faces = [[x - hw, y, x, y + hh], [x, y + hh, x + hw, y]];
   const night = G.light.night;
-  // all windows of one face go in at most two paths (dark + lit): far fewer fill calls on big cities
-  const quad = (ax, ay, bx, by, u1, u2, h1, h2) => {
-    ctx.moveTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h1); ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h1);
-    ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h2); ctx.lineTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h2); ctx.closePath();
-  };
+  // all windows of both faces go in one path and one fill (glass by day, only the lit ones at night: dark glass is
+  // invisible against a dark wall): far fewer fill calls on big cities
+  ctx.beginPath();
+  let any = false;
   for (let fi = 0; fi < 2; fi++) {
-    const [ax, ay, bx, by, m] = faces[fi];
-    // by day: one pass of glass windows. At night: only the lit ones (dark glass is invisible against a dark wall,
-    // and skipping it keeps big cities fast)
-    for (let pass = night ? 1 : 0; pass < (night ? 2 : 1); pass++) {
-      ctx.beginPath();
-      let any = false;
-      for (let fl = 0; base + (fl + 1) * fh <= h - 1; fl++) {
-        const h1 = base + fl * fh + fh * .3, h2 = base + fl * fh + fh * .8;
-        for (let j = 0; j < cols; j++) {
-          const lit = night && G.hsh(seed * 99, fl, j + fi * 7) < .55;
-          if (lit !== (pass === 1)) continue;
-          quad(ax, ay, bx, by, (j + .22) / cols, (j + .78) / cols, h1, h2); any = true;
-        }
+    const [ax, ay, bx, by] = faces[fi];
+    for (let fl = 0; base + (fl + 1) * fh <= h - 1; fl++) {
+      const h1 = base + fl * fh + fh * .3, h2 = base + fl * fh + fh * .8;
+      for (let j = 0; j < cols; j++) {
+        if (night && G.hsh(seed * 99, fl, j + fi * 7) >= .55) continue;
+        qp(ax, ay, bx, by, (j + .22) / cols, (j + .78) / cols, h1, h2); any = true;
       }
-      if (any) { ctx.fillStyle = pass ? '#ffd877' : sh(glass, m); ctx.fill(); }
     }
   }
+  if (any) { ctx.fillStyle = night ? '#ffd877' : sh(glass, .8); ctx.fill(); }
 }
 function stripe(x, y, f, h1, h2, c) {
   const hw = HW * f, hh = HH * f;
   ctx.fillStyle = sh(c, .75); faceQuad(x - hw, y, x, y + hh, 0, 1, h1, h2);
   ctx.fillStyle = sh(c, .92); faceQuad(x, y + hh, x + hw, y, 0, 1, h1, h2);
+}
+// ---- real-city details (all skipped when zoomed far out, so big cities stay fast) ----
+const detail = () => !G.far && G.cam.z >= .6;
+// add a quad on a wall face (a→b along the ground, u = 0..1 along it, h = height) to the current path
+function qp(ax, ay, bx, by, u1, u2, h1, h2) {
+  ctx.moveTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h1); ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h1);
+  ctx.lineTo(ax + (bx - ax) * u2, ay + (by - ay) * u2 - h2); ctx.lineTo(ax + (bx - ax) * u1, ay + (by - ay) * u1 - h2); ctx.closePath();
+}
+// add a flat rectangle on a tile to the current path. u runs along the map's +x, v along +y, both -.5..+.5 from the
+// tile middle (x, y); h lifts it up (e.g. onto a roof)
+function uvRect(x, y, u0, v0, u1, v1, h = 0) {
+  y -= h;
+  ctx.moveTo(x + (u0 - v0) * HW, y + (u0 + v0) * HH); ctx.lineTo(x + (u1 - v0) * HW, y + (u1 + v0) * HH);
+  ctx.lineTo(x + (u1 - v1) * HW, y + (u1 + v1) * HH); ctx.lineTo(x + (u0 - v1) * HW, y + (u0 + v1) * HH); ctx.closePath();
+}
+const uvx = (x, u, v) => x + (u - v) * HW, uvy = (y, u, v) => y + (u + v) * HH;
+// both front faces of a box: [ax, ay, bx, by, shade]
+const faces = (x, y, f) => [[x - HW * f, y, x, y + HH * f, .7], [x, y + HH * f, x + HW * f, y, .86]];
+// add a thin line to the current path as a filled shape (much cheaper to paint than a stroke): straight up/down lines
+// become rectangles, others a thin slanted strip w pixels tall
+function bar(x0, y0, x1, y1, w = 1) {
+  if (x0 === x1) { ctx.rect(x0 - w / 2, Math.min(y0, y1), w, Math.abs(y1 - y0)); return; }
+  ctx.moveTo(x0, y0 - w / 2); ctx.lineTo(x1, y1 - w / 2); ctx.lineTo(x1, y1 + w / 2); ctx.lineTo(x0, y0 + w / 2); ctx.closePath();
+}
+// soft dark patch under a building so it sits on the ground
+function shadow(x, y, f) { poly(diamond(x, y + 1.5, f + .1), 'rgba(0,0,0,.16)'); }
+// balcony slabs / floor ledges on both front faces, one per floor
+function ledges(x, y, f, h, base, fh, c) {
+  if (!detail()) return;
+  ctx.beginPath();
+  for (const [ax, ay, bx, by] of faces(x, y, f))
+    for (let fl = 1; base + fl * fh < h - 2; fl++) { const h1 = base + fl * fh - .4; qp(ax, ay, bx, by, .06, .94, h1, h1 + 2); }
+  ctx.fillStyle = sh(c, .9); ctx.fill();
+}
+// little things on a flat roof: water tank, air-conditioning boxes or an aerial (picked by the seed)
+function rooftop(x, y, f, h, seed, kinds = 3) {
+  if (!detail()) return;
+  const r = G.hsh(seed, 5, 9) * kinds, ty = y - h, hw = f * .5;
+  if (r < 1) { // water tank on legs
+    const px = uvx(x, -hw * .4, -hw * .3), py = uvy(ty, -hw * .4, -hw * .3);
+    ctx.fillStyle = sh([140, 105, 76]); ctx.beginPath(); ctx.rect(px - 3.4, py - 4, .8, 4); ctx.rect(px + 2.6, py - 4, .8, 4); ctx.moveTo(px - 4, py - 4); ctx.lineTo(px - 4, py - 10); ctx.lineTo(px, py - 13);
+    ctx.lineTo(px + 4, py - 10); ctx.lineTo(px + 4, py - 4); ctx.fill();
+  } else if (r < 2) { // air-conditioning units
+    const u = [[hw * .35, -hw * .2, .12], [-hw * .3, hw * .25, .1]]; // two boxes, drawn with one fill for sides and one for tops
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.beginPath();
+      for (const [a, b, f] of u) {
+        const px = uvx(x, a, b), py = uvy(ty, a, b), w = HW * f, d = HH * f, h = 3;
+        if (pass) { ctx.moveTo(px, py - d - h); ctx.lineTo(px + w, py - h); ctx.lineTo(px, py + d - h); ctx.lineTo(px - w, py - h); }
+        else { ctx.moveTo(px - w, py); ctx.lineTo(px, py + d); ctx.lineTo(px + w, py); ctx.lineTo(px + w, py - h); ctx.lineTo(px, py + d - h); ctx.lineTo(px - w, py - h); }
+        ctx.closePath();
+      }
+      ctx.fillStyle = sh([200, 202, 208], pass ? 1.04 : .78); ctx.fill();
+    }
+  } else { // aerial
+    const px = uvx(x, hw * .3, hw * .3), py = uvy(ty, hw * .3, hw * .3);
+    ctx.beginPath(); ctx.rect(px - .45, py - 12, .9, 12); ctx.rect(px - 3, py - 9.4, 6, .8); ctx.rect(px - 2, py - 6.4, 4, .8);
+    ctx.fillStyle = sh([110, 110, 115]); ctx.fill();
+  }
 }
 function tree(x, y, s, seed, tint) {
   if (G.far) { // zoomed far out: a single blob
@@ -160,7 +211,7 @@ function icon(x, y, text, bg = 'rgba(200,30,30,.85)') {
   ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(x, y - 5, 8, 0, 7); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.fillText(text, x, y);
 }
-G.gfx = { ctx, sh, poly, diamond, box, roof, faceQuad, wins, stripe, tree, smoke, flames, outline, icon };
+G.gfx = { ctx, sh, poly, diamond, box, roof, faceQuad, wins, stripe, tree, smoke, flames, outline, icon, uvRect, shadow, ledges, rooftop };
 
 // ---------- floating "+$" text ----------
 let floaters = [];
@@ -202,46 +253,154 @@ const WALLS = [[240, 232, 214], [222, 200, 172], [205, 214, 226], [236, 214, 200
 const ROOFS = [[196, 72, 60], [122, 84, 62], [72, 96, 150], [170, 112, 58], [80, 120, 90]];
 G.ZONE_TINT = ZONE_TINT;
 
-function drawZone(t, x, y, gx, gy) {
-  const v = t.v, seed = gx * 131 + gy;
+// Every lot looks a bit different: the tile's own seed picks sizes, heights, roofs and details, so it never flickers.
+const SIGNS = [[220, 60, 60], [40, 150, 90], [60, 110, 210], [240, 160, 30], [170, 70, 190]];
+function fence(x, y, c, skip) { // low garden fence along the two front edges (not across the driveway side)
+  if (!detail()) return;
+  ctx.beginPath();
+  const L = [x - HW * .94, y], B = [x, y + HH * .94], Rr = [x + HW * .94, y];
+  for (const [P, Q] of skip === 2 ? [[B, Rr]] : skip === 0 ? [[L, B]] : [[L, B], [B, Rr]]) {
+    bar(P[0], P[1] - 3, Q[0], Q[1] - 3);
+    for (let k = 0; k <= 6; k++) { const f = k / 6; ctx.rect(P[0] + (Q[0] - P[0]) * f - .5, P[1] + (Q[1] - P[1]) * f - 4, 1, 4); }
+  }
+  ctx.fillStyle = sh(c); ctx.fill();
+}
+// a grey driveway from the house to the nearest road, sometimes with the family car on it
+function driveway(x, y, i, seed) { // -> the side it goes to (0..3), or -1
+  if (!detail()) return -1;
+  const c = G.roadLinks(i), k = c[0] ? 0 : c[2] ? 2 : c[1] ? 1 : c[3] ? 3 : -1;
+  if (k < 0) return -1;
+  const R = [[.12, .12, .5, .32], [-.5, .12, -.12, .32], [.12, .12, .32, .5], [.12, -.5, .32, -.12]][k];
+  ctx.beginPath(); uvRect(x, y, R[0], R[1], R[2], R[3]); ctx.fillStyle = sh([170, 168, 160]); ctx.fill();
+  if (G.hsh(seed, 8, 1) < .55) { // parked car: one fill, it is tiny
+    const cx = uvx(x, (R[0] + R[2]) / 2, (R[1] + R[3]) / 2), cy = uvy(y, (R[0] + R[2]) / 2, (R[1] + R[3]) / 2), w = HW * .13, d = HH * .13;
+    poly([cx - w, cy, cx, cy + d, cx + w, cy, cx + w, cy - 4, cx, cy - d - 4, cx - w, cy - 4], sh(CAR_COLORS[(G.hsh(seed, 8, 2) * CAR_COLORS.length) | 0], .9));
+  }
+  return k;
+}
+// shop awning: stripes of colour and white over the shop windows
+function awning(x, y, f, h1, h2, c) {
+  for (let fi = 0; fi < 2; fi++) {
+    const [ax, ay, bx, by, m] = faces(x, y, f);
+    ctx.fillStyle = sh(c, m); faceQuad(ax, ay, bx, by, 0, 1, h1, h2);
+    if (!detail()) continue;
+    ctx.beginPath(); for (let k = 0; k < 8; k += 2) qp(ax, ay, bx, by, k / 8, (k + 1) / 8, h1, h2);
+    ctx.fillStyle = sh([245, 245, 240], m); ctx.fill();
+  }
+}
+// a sign board standing on the front edge of the roof
+function sign(x, y, f, h, c) {
+  if (!detail()) return;
+  const [, , , , m] = faces(x, y, f)[1], ax = x, ay = y + HH * f, bx = x + HW * f, by = y;
+  ctx.fillStyle = sh(c, m); faceQuad(ax, ay, bx, by, .2, .8, h, h + 5);
+  ctx.fillStyle = sh([250, 250, 250]); faceQuad(ax, ay, bx, by, .3, .7, h + 1.8, h + 3.2);
+}
+// dark loading-bay doors along the bottom of a factory's right face
+function bays(x, y, f, n, hd) {
+  if (!detail()) return;
+  ctx.beginPath(); for (let k = 0; k < n; k++) qp(x, y + HH * f, x + HW * f, y, (k + .2) / n, (k + .8) / n, 0, hd);
+  ctx.fillStyle = sh([70, 72, 80]); ctx.fill();
+}
+function parking(x, y, u0, v0, u1, v1, n) { // white parking lines
+  if (!detail()) return;
+  ctx.beginPath();
+  for (let k = 0; k <= n; k++) { const u = u0 + (u1 - u0) * k / n; bar(uvx(x, u, v0), uvy(y, u, v0), uvx(x, u, v1), uvy(y, u, v1), .8); }
+  ctx.fillStyle = sh([235, 235, 230]); ctx.fill();
+}
+function tank(x, y, r, hgt, c) { // round storage tank
+  ctx.fillStyle = sh(c, .82); ctx.fillRect(x - r, y - hgt, r * 2, hgt);
+  ctx.beginPath(); ctx.ellipse(x, y, r, r * .5, 0, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = sh(c, 1.05); ctx.beginPath(); ctx.ellipse(x, y - hgt, r, r * .5, 0, 0, 7); ctx.fill();
+}
+
+function drawZone(t, x, y, gx, gy, i) {
+  const v = t.v, seed = gx * 131 + gy, r1 = G.hsh(seed, 3, 1), r2 = G.hsh(seed, 3, 2);
+  if (i === undefined) i = gy * G.N + gx;
   if (t.b === 'R') {
-    if (t.lvl === 1) {
+    if (t.lvl === 1) { // house with a garden, fence and driveway
+      const w = WALLS[(v * 4) | 0], r = ROOFS[(v * 5) | 0], f = .46 + r1 * .1, h = 8 + ((r2 * 4) | 0);
+      fence(x, y, r2 < .5 ? [250, 250, 245] : [150, 110, 75], driveway(x, y, i, seed));
       tree(x + 13, y - 3, .8, seed);
-      const w = WALLS[(v * 4) | 0], r = ROOFS[(v * 5) | 0];
-      box(x - 2, y + 2, .5, 9, w); wins(x - 2, y + 2, .5, 9, 0, 9, 2, seed, [80, 110, 150]); roof(x - 2, y + 2, .5, 9, 10, r);
+      if (r2 > .6 && detail()) tree(x - 15, y + 3, .55, seed + 5);
+      shadow(x - 2, y + 2, f);
+      box(x - 2, y + 2, f, h, w); wins(x - 2, y + 2, f, h, 0, h, 2, seed, [80, 110, 150]);
+      if (detail()) box(x - 2 + HW * f * .25, y + 2 - h - 2, .07, 8, [150, 80, 70]); // chimney
+      roof(x - 2, y + 2, f, h, 10, r);
     } else if (t.lvl === 2) {
       const w = WALLS[(v * 4) | 0], r = ROOFS[(v * 5) | 0];
-      box(x, y, .68, 20, w); wins(x, y, .68, 20, 0, 10, 2, seed, [80, 110, 150]); roof(x, y, .68, 20, 13, r);
-    } else if (t.lvl >= 3) {
-      const c = [[200, 190, 175], [180, 150, 130], [170, 185, 200]][(v * 3) | 0];
-      box(x, y, .74, 46, c); wins(x, y, .74, 46, 0, 9, 3, seed, [70, 100, 140]);
-      box(x + 4, y - 46, .2, 5, [150, 150, 150]);
+      shadow(x, y, .68);
+      if (r1 < .5) { // town house with a pointed roof
+        box(x, y, .68, 20, w); wins(x, y, .68, 20, 0, 10, 2, seed, [80, 110, 150]); roof(x, y, .68, 20, 13, r);
+      } else { // small flat-roofed apartments with balconies
+        const h = 24 + ((r2 * 4) | 0);
+        box(x, y, .7, h, w); wins(x, y, .7, h, 0, 8, 3, seed, [80, 110, 150]); ledges(x, y, .7, h, 0, 8, w);
+        stripe(x, y, .7, h - 1.5, h, [150, 150, 150]); rooftop(x, y, .7, h, seed, 2);
+      }
+    } else if (t.lvl >= 3) { // apartment tower: balconies on every floor, things on the roof
+      const c = [[200, 190, 175], [180, 150, 130], [170, 185, 200], [215, 205, 190]][(v * 4) | 0];
+      const f = .7 + r1 * .06, h = 38 + ((r2 * 18) | 0);
+      shadow(x, y, f);
+      box(x, y, f, h, c); wins(x, y, f, h, 0, 9, 3, seed, [70, 100, 140]); ledges(x, y, f, h, 0, 9, c);
+      stripe(x, y, f, h - 2, h, [140, 140, 140]); rooftop(x, y, f, h, seed);
     }
   } else if (t.b === 'C') {
-    if (t.lvl === 1) {
-      const c = [[230, 220, 200], [220, 190, 160], [200, 220, 230]][(v * 3) | 0];
-      box(x, y, .78, 13, c); wins(x, y, .78, 9, 0, 9, 2, seed, [120, 170, 210]);
-      stripe(x, y, .78, 9, 12, [[220, 60, 60], [40, 150, 90], [60, 110, 210]][(v * 3) | 0]);
-    } else if (t.lvl === 2) {
-      const c = [[110, 150, 200], [150, 160, 175], [90, 170, 175]][(v * 3) | 0];
-      box(x, y, .74, 30, c); wins(x, y, .74, 30, 0, 7.5, 3, seed, [190, 225, 250]);
-    } else if (t.lvl >= 3) {
+    if (t.lvl === 1) { // shop: awning and a sign, or a smaller shop with its own car park
+      const c = [[230, 220, 200], [220, 190, 160], [200, 220, 230]][(v * 3) | 0], sc = SIGNS[(r2 * SIGNS.length) | 0];
+      if (r1 < .4) {
+        parking(x, y, -.42, .18, .3, .42, 5);
+        shadow(x - 3, y - 3, .58);
+        box(x - 3, y - 3, .58, 13, c); wins(x - 3, y - 3, .58, 9, 0, 9, 2, seed, [120, 170, 210]);
+        awning(x - 3, y - 3, .58, 9, 12, sc); sign(x - 3, y - 3, .58, 13, sc);
+      } else {
+        shadow(x, y, .78);
+        box(x, y, .78, 13, c); wins(x, y, .78, 9, 0, 9, 2, seed, [120, 170, 210]);
+        awning(x, y, .78, 9, 12, sc); sign(x, y, .78, 13, sc); rooftop(x, y, .78, 13, seed, 2);
+      }
+    } else if (t.lvl === 2) { // office block
+      const c = [[110, 150, 200], [150, 160, 175], [90, 170, 175], [175, 165, 150]][(v * 4) | 0], h = 26 + ((r2 * 12) | 0);
+      shadow(x, y, .74);
+      box(x, y, .74, h, c); wins(x, y, .74, h, 0, 7.5, r1 < .5 ? 3 : 4, seed, [190, 225, 250]);
+      stripe(x, y, .74, 0, 5, [70, 80, 95]); // dark glass shop floor
+      rooftop(x, y, .74, h, seed, 2);
+    } else if (t.lvl >= 3) { // skyscraper: taller where land is worth more (downtown)
       const c = [[90, 130, 190], [120, 135, 160], [70, 150, 160]][(v * 3) | 0];
-      box(x, y, .66, 60, c); wins(x, y, .66, 60, 0, 7.5, 3, seed, [190, 225, 250]);
-      box(x, y - 60, .44, 14, c); wins(x, y - 60, .44, 14, 0, 7, 2, seed + 3, [190, 225, 250]);
-      ctx.strokeStyle = sh([200, 200, 200]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y - 77); ctx.lineTo(x, y - 92); ctx.stroke();
-      if (G.light.night || (G.time % 1.4) < .7) { ctx.fillStyle = '#ff3b3b'; ctx.beginPath(); ctx.arc(x, y - 92, 1.6, 0, 7); ctx.fill(); }
+      const val = G.des ? G.des[i] || 0 : .5, h = 52 + ((val * 30 + r2 * 10) | 0);
+      shadow(x, y, .7);
+      if (r1 < .4) { // stepped tower with a mast
+        box(x, y, .66, h, c); wins(x, y, .66, h, 0, 7.5, 3, seed, [190, 225, 250]);
+        box(x, y - h, .44, 14, c); wins(x, y - h, .44, 14, 0, 7, 2, seed + 3, [190, 225, 250]);
+        ctx.strokeStyle = sh([200, 200, 200]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y - h - 17); ctx.lineTo(x, y - h - 32); ctx.stroke();
+        if (G.light.night || (G.time % 1.4) < .7) { ctx.fillStyle = '#ff3b3b'; ctx.beginPath(); ctx.arc(x, y - h - 32, 1.6, 0, 7); ctx.fill(); }
+      } else if (r1 < .75) { // glass slab with lots of windows and a roof crown
+        box(x, y, .7, h, c); wins(x, y, .7, h, 0, 6.5, 4, seed, [200, 232, 252]);
+        stripe(x, y, .7, h - 3, h, [220, 225, 235]); rooftop(x, y, .7, h, seed, 2);
+      } else { // wide base with a slim tower on top
+        box(x, y, .8, 18, [170, 175, 185]); wins(x, y, .8, 18, 0, 6, 4, seed, [190, 225, 250]);
+        box(x, y - 18, .52, h - 18, c); wins(x, y - 18, .52, h - 18, 0, 7.5, 2, seed + 1, [190, 225, 250]);
+        rooftop(x, y, .52, h, seed + 2, 3);
+      }
     }
   } else if (t.b === 'I') {
-    if (t.lvl === 1) {
-      box(x, y, .8, 10, [160, 120, 90]); roof(x, y, .8, 10, 9, [110, 110, 120]);
+    if (t.lvl === 1) { // warehouse with loading doors
+      const f = .74 + r1 * .08;
+      shadow(x, y, f);
+      box(x, y, f, 10, [160 + r2 * 30 | 0, 120, 90]); bays(x, y, f, 3, 6); roof(x, y, f, 10, 9, [110, 110, 120]);
     } else if (t.lvl === 2) {
-      box(x, y, .8, 16, [175, 160, 130]); stripe(x, y, .8, 11, 13, [200, 150, 40]);
+      shadow(x, y, .8);
+      box(x, y, .8, 16, [175, 160, 130]); bays(x, y, .8, 3, 8); stripe(x, y, .8, 11, 13, [200, 150, 40]);
       box(x + 8, y - 16, .14, 18, [150, 80, 70]); smoke(x + 8, y - 36, v);
+      if (r1 < .5 && detail()) box(x - 8, y - 12, .16, 3, [160, 165, 170]); // roof vent
     } else if (t.lvl >= 3) {
-      box(x, y, .86, 20, [150, 155, 160]); stripe(x, y, .86, 14, 16, [230, 180, 40]);
-      box(x - 7, y - 20, .14, 24, [160, 90, 70]); box(x + 7, y - 20, .14, 24, [160, 90, 70]);
-      smoke(x - 7, y - 46, v); smoke(x + 7, y - 46, v + .5);
+      shadow(x, y, .86);
+      if (r1 < .4) { // tanks beside a smaller hall
+        box(x - 4, y - 2, .66, 20, [150, 155, 160]); bays(x - 4, y - 2, .66, 2, 9); stripe(x - 4, y - 2, .66, 14, 16, [230, 180, 40]);
+        tank(uvx(x, .32, .3), uvy(y, .32, .3), 6, 12, [215, 215, 210]);
+        box(x - 10, y - 22, .14, 24, [160, 90, 70]); smoke(x - 10, y - 48, v);
+      } else {
+        box(x, y, .86, 20, [150, 155, 160]); bays(x, y, .86, 3, 9); stripe(x, y, .86, 14, 16, [230, 180, 40]);
+        box(x - 7, y - 20, .14, 24, [160, 90, 70]); box(x + 7, y - 20, .14, 24, [160, 90, 70]);
+        smoke(x - 7, y - 46, v); smoke(x + 7, y - 46, v + .5);
+      }
     }
   }
 }
@@ -298,28 +457,69 @@ function drawRubble(x, y, seed) {
   }
 }
 
+const SW = .17; // sidewalk width (part of a tile)
 function drawRoad(t, x, y, gx, gy) {
   const N = G.N, i = gy * N + gx, map = G.map;
   const c = [gx < N - 1 && map[i + 1].b === 'road', gx > 0 && map[i - 1].b === 'road', gy < N - 1 && map[i + N].b === 'road', gy > 0 && map[i - N].b === 'road'];
   if (t.water) poly(diamond(x, y + 3, 1.0), sh([90, 70, 55]));
-  poly(diamond(x, y, 1.02), sh(G.filter('roadColor', [78, 80, 88], t, i)));
-  const E = [x + HW, y], Sv = [x, y + HH], Wv = [x - HW, y], Nv = [x, y - HH];
-  const edges = [[E, Sv], [Wv, Nv], [Sv, Wv], [Nv, E]];
-  if (G.far) return;
-  ctx.lineWidth = 2.5; ctx.strokeStyle = t.water ? sh([150, 110, 70]) : sh([170, 170, 165]);
-  ctx.beginPath();
-  for (let k = 0; k < 4; k++) if (!c[k]) {
-    const [a, b] = edges[k]; const ix = (x - (a[0] + b[0]) / 2) * .08, iy = (y - (a[1] + b[1]) / 2) * .08;
-    ctx.moveTo(a[0] + ix, a[1] + iy); ctx.lineTo(b[0] + ix, b[1] + iy);
-  }
-  ctx.stroke();
+  const asphalt = sh(G.filter('roadColor', [78, 80, 88], t, i));
+  if (G.far) { poly(diamond(x, y, 1.02), asphalt); return; }
+  // the tile is sidewalk, with the road on top as one plus-shaped polygon: its arms reach the edge where another road
+  // joins, so sidewalks stay along the other sides and in the corners between two joining roads (2 simple fills)
+  poly(diamond(x, y, 1.02), t.water ? sh([150, 110, 70]) : sh([190, 188, 180]));
+  const a = .5 - SW, e0 = c[0] ? .52 : a, e1 = c[1] ? -.52 : -a, e2 = c[2] ? .52 : a, e3 = c[3] ? -.52 : -a;
+  const P = [-a, e3, a, e3, a, -a, e0, -a, e0, a, a, a, a, e2, -a, e2, -a, a, e1, a, e1, -a, -a, -a];
+  ctx.beginPath(); for (let k = 0; k < 24; k += 2) ctx.lineTo(x + (P[k] - P[k + 1]) * HW, y + (P[k] + P[k + 1]) * HH);
+  ctx.closePath(); ctx.fillStyle = asphalt; ctx.fill();
+  const n = c[0] + c[1] + c[2] + c[3], straight = n === 2 && ((c[0] && c[1]) || (c[2] && c[3]));
   if (G.cam.z > .45) {
-    const mids = [[HW / 2, HH / 2], [-HW / 2, -HH / 2], [-HW / 2, HH / 2], [HW / 2, -HH / 2]];
-    ctx.strokeStyle = sh([235, 205, 90]); ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath();
-    for (let k = 0; k < 4; k++) if (c[k]) { ctx.moveTo(x, y); ctx.lineTo(x + mids[k][0], y + mids[k][1]); }
-    ctx.stroke(); ctx.setLineDash([]);
+    if (n >= 3) { // junction: zebra crossings on every arm
+      const Z = ST.zebra;
+      for (let k = 0; k < 4; k++) if (c[k]) for (let s = 0; s < 5; s++) {
+        const w0 = -a + .05 + s * (2 * a - .1) / 5, w1 = w0 + (2 * a - .1) / 10;
+        if (k === 0) Z.push(x, y, .3, w0, .46, w1); else if (k === 1) Z.push(x, y, -.46, w0, -.3, w1);
+        else if (k === 2) Z.push(x, y, w0, .3, w1, .46); else Z.push(x, y, w0, -.46, w1, -.3);
+      }
+    } else { // lane markings: dashed middle line
+      for (let k = 0; k < 4; k++) if (c[k]) ST.dash.push(x, y, x + (k === 0 || k === 3 ? HW : -HW) / 2, y + (k === 0 || k === 2 ? HH : -HH) / 2);
+    }
   }
-  if (G.light.night && (gx + gy) % 3 === 0) { ctx.fillStyle = 'rgba(255,220,130,.25)'; ctx.beginPath(); ctx.ellipse(x, y, 12, 6, 0, 0, 7); ctx.fill(); }
+  const night = G.light.night;
+  if (!detail()) { if (night && (gx + gy) % 3 === 0) { ctx.fillStyle = 'rgba(255,220,130,.25)'; ctx.beginPath(); ctx.ellipse(x, y, 12, 6, 0, 0, 7); ctx.fill(); } return; }
+  if (n >= 3 && !t.water) { // traffic lights on two corners, taking turns
+    const go = ((G.time / 4 + (gx * 3 + gy) * .37) % 1) < .5, m = .5 - SW / 2;
+    const ax = uvx(x, -m, -m), ay = uvy(y, -m, -m), bx = uvx(x, m, m), by = uvy(y, m, m);
+    ST.pole.push(ax, ay, ax, ay - 13, bx, by, bx, by - 13); ST.box.push(ax, ay, bx, by);
+    if (go) ST.green.push(ax, ay - 13.8), ST.red.push(bx, by - 17.2); else ST.green.push(bx, by - 13.8), ST.red.push(ax, ay - 17.2);
+  } else if (straight && !t.water) {
+    const along = c[0], k = (gx * 7 + gy * 3) % 4, side = (gx + gy) % 2 ? 1 : -1, m = (.5 - SW / 2) * side;
+    const lu = along ? 0 : m, lv = along ? m : 0, px = uvx(x, lu, lv), py = uvy(y, lu, lv);
+    if (k === 0 || k === 2) { // street lamp leaning over the road
+      const ru = along ? 0 : m * .6, rv = along ? m * .6 : 0, hx = uvx(x, ru, rv), hy = uvy(y, ru, rv) - 16;
+      ST.pole.push(px, py, px, py - 16, px, py - 16, hx, hy); ST.head.push(hx, hy + .6, uvx(x, ru, rv), uvy(y, ru, rv));
+    } else if (k === 1) tree(px, py, .5, gx * 131 + gy); // street tree
+  }
+}
+// street lamps, traffic lights and road markings: collected for a row of tiles, then drawn with a few paint calls
+const ST = { dash: [], zebra: [], pole: [], box: [], head: [], green: [], red: [] };
+function flushStreet() {
+  const night = G.light.night, P = ST.pole, H = ST.head, D = ST.dash, Z = ST.zebra;
+  if (D.length) {
+    ctx.beginPath(); for (let k = 0; k < D.length; k += 4) { ctx.moveTo(D[k], D[k + 1]); ctx.lineTo(D[k + 2], D[k + 3]); }
+    ctx.strokeStyle = sh([235, 205, 90]); ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (Z.length) { ctx.beginPath(); for (let k = 0; k < Z.length; k += 6) uvRect(Z[k], Z[k + 1], Z[k + 2], Z[k + 3], Z[k + 4], Z[k + 5]); ctx.fillStyle = sh([238, 238, 232]); ctx.fill(); }
+  if (!P.length) { D.length = Z.length = 0; return; }
+  if (night && H.length) { ctx.beginPath(); for (let k = 0; k < H.length; k += 4) { ctx.moveTo(H[k + 2] + 13, H[k + 3]); ctx.ellipse(H[k + 2], H[k + 3], 13, 6.5, 0, 0, 7); } ctx.fillStyle = 'rgba(255,220,130,.22)'; ctx.fill(); }
+  // poles, arms and traffic light boxes in one dark fill
+  ctx.beginPath(); for (let k = 0; k < P.length; k += 4) bar(P[k], P[k + 1], P[k + 2], P[k + 3]);
+  for (let k = 0; k < ST.box.length; k += 2) ctx.rect(ST.box[k] - 1.6, ST.box[k + 1] - 19, 3.2, 7);
+  ctx.fillStyle = sh([55, 57, 64]); ctx.fill();
+  if (H.length) { ctx.beginPath(); for (let k = 0; k < H.length; k += 4) ctx.rect(H[k] - 2.2, H[k + 1] - .8, 4.4, 1.6); ctx.fillStyle = night ? '#fff1b8' : sh([110, 112, 120]); ctx.fill(); }
+  for (const [A, col] of [[ST.green, '#3dff6a'], [ST.red, '#ff3b30']]) if (A.length) {
+    ctx.beginPath(); for (let k = 0; k < A.length; k += 2) ctx.rect(A[k] - 1, A[k + 1] - 1, 2, 2); ctx.fillStyle = col; ctx.fill();
+  }
+  for (const k in ST) ST[k].length = 0;
 }
 G.roadLinks = i => { // [+x, -x, +y, -y] neighbours that are road
   const N = G.N, gx = i % N, gy = (i / N) | 0, m = G.map;
@@ -337,6 +537,25 @@ function drawSides(t, x, y, gx, gy) {
   if (hL < t.h) { const d = (t.h - hL) * EL; poly([x - HW, y, x, y + HH, x, y + HH + d, x - HW, y + d], sh(base, .78)); }
 }
 
+// shore: sand (or grey rocks) on open land along the water. Collected for a row of tiles and painted with one fill each.
+const SHORE = [[], []]; // sand, rocks: [x, y, u0, v0, u1, v1, ...]
+function shore(t, x, y, gx, gy, i) {
+  const N = G.N, m = G.map, w = .16, out = SHORE[G.hsh(gx, gy, 11) < .3 ? 1 : 0];
+  for (let k = 0; k < 4; k++) {
+    const o = k === 0 ? gx < N - 1 && m[i + 1] : k === 1 ? gx > 0 && m[i - 1] : k === 2 ? gy < N - 1 && m[i + N] : gy > 0 && m[i - N];
+    if (!o || !o.water || o.h !== t.h || o.b === 'road') continue;
+    if (k === 0) out.push(x, y, .5 - w, -.5, .5, .5); else if (k === 1) out.push(x, y, -.5, -.5, -.5 + w, .5);
+    else if (k === 2) out.push(x, y, -.5, .5 - w, .5, .5); else out.push(x, y, -.5, -.5, .5, -.5 + w);
+  }
+}
+function flushShore() {
+  for (let s = 0; s < 2; s++) {
+    const a = SHORE[s]; if (!a.length) continue;
+    ctx.beginPath(); for (let k = 0; k < a.length; k += 6) uvRect(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4], a[k + 5]);
+    ctx.fillStyle = s === 1 ? sh([150, 146, 138]) : sh(G.filter('sandColor', [226, 210, 160])); ctx.fill();
+    a.length = 0;
+  }
+}
 function drawGround(t, x, y, gx, gy, i) {
   if (G.ask('drawGround', t, x, y, gx, gy, i)) return;
   if (t.water) {
@@ -350,12 +569,14 @@ function drawGround(t, x, y, gx, gy, i) {
   if (G.isZone(t.b) && t.lvl && t.b !== 'R') g = [168, 168, 160];
   if (def && def.ground) g = def.ground;
   poly(diamond(x, y, 1.02), sh(g, .95 + t.v * .07));
+  if (!G.far) {
+    if (!t.b && G.owned[i] && !G.overlay) shore(t, x, y, gx, gy, i);
+  }
   if (G.isZone(t.b) && t.lvl === 0) {
     poly(diamond(x, y, .84), sh(ZONE_TINT[t.b], .9));
     if (G.cam.z > .5) outline(diamond(x, y, .84), sh(ZONE_TINT[t.b], .6), null, 1);
   }
 }
-
 function drawTile(gx, gy) {
   const N = G.N, i = gy * N + gx, t = G.map[i], x = (gx - gy) * HW, y = (gx + gy) * HH - t.h * G.EL;
   drawSides(t, x, y, gx, gy);
@@ -367,7 +588,7 @@ function drawTile(gx, gy) {
   }
   if (!G.owned[i]) poly(diamond(x, y, 1.02), 'rgba(10,14,30,.45)');
   if (t.tree && !t.b) { const s = gx * 131 + gy; tree(x - 10, y - 1, .9, s); tree(x + 9, y + 1, .8, s + 1); tree(x, y + 6, 1, s + 2); }
-  if (G.isZone(t.b)) { if (!G.ask('drawZone', t, x, y, gx, gy, i)) drawZone(t, x, y, gx, gy); }
+  if (G.isZone(t.b)) { if (!G.ask('drawZone', t, x, y, gx, gy, i)) drawZone(t, x, y, gx, gy, i); }
   else if (t.b === 'rubble') drawRubble(x, y, gx * 131 + gy);
   else if (t.b && t.b !== 'road') drawBuildingAt(t, i, gx, gy);
   G.emit('drawTileAfter', t, x, y, gx, gy, i);
@@ -477,6 +698,7 @@ G.draw = dt => {
       if (x < vx0 || x > vx1) continue;
       drawTile(gx, gy);
     }
+    flushShore(); flushStreet(); // beaches, road markings, lamps and traffic lights of this row
     const bc = buckets.get(s); if (bc) for (const sp of bc) { try { sp.draw(); } catch (e) { console.error(e); } }
   }
   G.emit('drawWorld', ctx);

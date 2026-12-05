@@ -143,7 +143,7 @@ G.on('frame', dt => {
   rainAmt += (r - rainAmt) * k; snowAmt += (s - snowAmt) * k; cloudAmt += (c - cloudAmt) * k;
   rainbowAmt += (rb * (G.light.f > .45 ? 1 : 0) - rainbowAmt) * k; wetAmt += (wt - wetAmt) * Math.min(1, dt * .3);
 });
-const noWx = () => !!G.flags.photoNoWeather; // photo mode can hide the weather
+const noWx = () => !!G.flags.photoNoWeather || !!G.indoors; // photo mode can hide the weather; no rain inside buildings
 G.on('light', L => noWx() ? undefined : L * (1 - cloudAmt * .14));
 G.on('skyColor', c => !noWx() && cloudAmt > .02 ? blend(c, [140, 148, 160].map(v => v * G.light.f + 20), cloudAmt * .6).map(v => v | 0) : undefined);
 

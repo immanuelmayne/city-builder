@@ -27,6 +27,10 @@ function useKeys() { // point the save code at the signed-in player's slots
   G.SAVE_KEY = G.key('city-builder-save-v1');
   G.CITIES_KEY = G.key('city-builder-cities');
   G.cityKey = id => G.key('city-builder-city-' + id);
+  G.RUNS_KEY = G.key('city-builder-runs'); // challenge runs: kept apart from the cities (js/core.js)
+  G.runKey = id => G.key('city-builder-run-' + id);
+  G.RUNS_MOVED_KEY = G.key('city-builder-runs-moved');
+  G.lastCityId = null;
 }
 
 // ---------- storage ----------

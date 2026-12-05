@@ -6,7 +6,7 @@
 // start = the day the city was founded (new cities begin on G.START_DAY, not 0)
 const fresh = () => ({ got: {}, trees: 0, roads: 0, night: false, landmarks: 0, start: G.day });
 const st = () => G.ext.achievements || (G.ext.achievements = fresh());
-G.on('newCity', () => { G.ext.achievements = fresh(); });
+G.on('newCity', () => { G.ext.achievements = fresh(); G.lastIncome = 0; }); // (last city's income must not count in the new one)
 G.on('load', () => { const s = st(); if (s.start == null) s.start = Math.min(G.day, G.START_DAY || 0); });
 const played = () => G.day - (st().start ?? 0);
 

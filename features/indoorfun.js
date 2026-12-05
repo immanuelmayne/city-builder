@@ -113,6 +113,7 @@ function makeThings(rm) {
     for (let r = 0; r < 2; r++) for (const x of [w * .3, w * .7]) seat(`bench${r}${x > w / 2 ? 1 : 0}`, x, .6 + r * .3, .065, Math.PI, 'Sit on the bench 🪑',
       { box: { hw: .15, hd: .03 }, msg: '🪑 Taking a little rest. Walk to get up.' });
   }
+  G.emit('indoorThings', T, rm, add); // other features add their own (shop counters, landmark fun)
   // every room has a light switch on the left wall
   add({ id: 'lights', x: .006, z: d - .35, hw: .006, hd: .02, reach: .2, label: () => f.dark ? 'Turn the lights on 💡' : 'Turn the lights off 💡',
     act: () => { f.dark = !f.dark; sfx('click'); toast(f.dark ? '🌙 Lights off. Spooky!' : '💡 Lights on!'); } });

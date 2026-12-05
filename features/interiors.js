@@ -44,6 +44,7 @@ function distTo(i) {
 function kindOf(t) {
   const b = t.b;
   if (b === 'carshop' || b === 'petstore') return b;
+  if (G.INTERIOR_KIND && G.INTERIOR_KIND[b]) return G.INTERIOR_KIND[b]; // landmarks borrow a room kind (features/landmarks2.js)
   if (b === 'R') return 'home';
   if (b === 'C') return t.lvl >= 2 ? 'office' : 'shop';
   if (b === 'I') return G.isTech && G.isTech(t) ? 'office' : 'factory';
@@ -235,6 +236,7 @@ function makeRoom(i) {
     for (let r = 0; r < 2; r++) for (const x of [w * .3, w * .7]) { const z = .6 + r * .3; bx(x, z, .3, .06, 0, .03, [150, 100, 60], true); bx(x, z - .025, .3, .01, .03, .03, [150, 100, 60]); }
     plant(.06, .06); plant(w - .06, .06);
   }
+  G.emit('roomMade', rm, { bx, fl, cy, counter, plant, table, chair, painting }); // other features dress the room (shop counters, landmark props)
   rm.build = () => buildRoom(rm);
   rm.dynamic = dt => moveRoom(rm, dt);
   return rm;

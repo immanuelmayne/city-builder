@@ -442,7 +442,9 @@ const LM = {
 G.LANDMARK_TYPES = Object.keys(LM);
 G.LANDMARKS = LM;
 const msName = k => `Reach ${G.MILESTONES[k][1]} (${G.fmt(G.MILESTONES[k][0])} people)`;
-for (const [type, L] of Object.entries(LM)) {
+function addLandmark(type, L) {
+  LM[type] = L;
+  if (!G.LANDMARK_TYPES.includes(type)) G.LANDMARK_TYPES.push(type);
   G.registerBuilding(type, {
     name: L.name, icon: L.icon, size: L.size, cost: L.cost, upkeep: 0, power: 30, water: 10, burnable: false,
     ground: L.ground, draw: L.draw, desc: L.tip,
@@ -450,6 +452,10 @@ for (const [type, L] of Object.entries(LM)) {
       unlock: () => G.msIdx >= L.ms, lockedReason: msName(L.ms) },
   });
 }
+for (const [type, L] of Object.entries(LM)) addLandmark(type, L);
+// more landmarks live in features/landmarks2.js: G.addLandmark(type, def) and the drawing helpers
+G.addLandmark = addLandmark;
+G.lmKit = { P, quad, rbox, rwins, cyl, ell, glow, line, nightK };
 
 // where the landmarks are (refreshed every recompute)
 let lmList = [], pending = [];
@@ -476,7 +482,7 @@ function centre(i, s) {
 function tourOf(l) {
   const t = G.map[l.i]; if (!t || t.b !== l.type) return 0;
   const S = G.S, happyK = .7 + G.clamp(S.happy, 0, 100) / 200, popK = 1 + Math.min(1, S.pop / 40000);
-  return Math.round(LM[l.type].tour * (t.pow ? 1 : .3) * happyK * popK);
+  return Math.round(LM[l.type].tour * (t.pow ? 1 : .3) * happyK * popK * (LM[l.type].bonus ? LM[l.type].bonus(l.i) : 1));
 }
 G.landmarkTourism = () => { const per = {}; let total = 0; for (const l of lmList) { const v = tourOf(l); per[l.type] = v; total += v; } return { total, per }; };
 let lastTour = 0;

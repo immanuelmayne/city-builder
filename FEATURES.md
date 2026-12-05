@@ -55,7 +55,7 @@ buildings and roads become rubble), `G.startFire(i)`, `G.setLevel(i, lvl)`, `G.s
 - Drawing: `sprites(list)` push `{ gx, gy, draw() }` (depth-sorted with tiles; use `G.tileXY` / `G.drawCar`),
   `drawTileAfter(t,x,y,gx,gy,i)`, `drawWorld(ctx)` (world coords), `drawScreen(ctx)` (screen coords, top layer),
   `drawPreview(ctx, i, ok)`; asks `drawGround`, `drawZone`; filters `groundColor`, `waterColor`, `treeColor`, `roadColor`,
-  `cliffColor`, `skyColor`, `dayFactor` (0 night..1 noon), `light`.
+  `sandColor` (beaches), `cliffColor`, `skyColor`, `dayFactor` (0 night..1 noon), `light`.
 - Simulation filters: `income`, `expenses`, `upkeep(v, type, i)`, `residents(v, t)`, `jobs(v, t)`, `levelCap(cap, t, i)`,
   `growChance(p, t, i)`, `moveInFee(v, t, i)`, `industryPollution(v, t, i)`, `serviceRadius(r, type, i)`, `powerSupply`, `waterSupply`,
   `fireChance(p, t, i)`, `simSpeed`, `canPlace(result, i, toolId)`, `newCityOpts(opts)`, `welcomeText`, `infoRows(rows, i)`.
@@ -65,7 +65,12 @@ buildings and roads become rubble), `G.startFire(i)`, `G.setLevel(i, lvl)`, `G.s
 
 **Drawing helpers** `G.gfx`: `ctx, sh(rgb, shade)` (applies day/night light), `poly(points, fill)`, `diamond(x, y, f)`,
 `box(x, y, f, h, rgb)`, `roof(x, y, f, h, rh, rgb)`, `faceQuad`, `wins(x, y, f, h, base, floorH, cols, seed, glassRgb)`,
-`stripe`, `tree(x, y, scale, seed)`, `smoke(x, y, seed)`, `flames(x, y)`, `outline(points, stroke, fill, lw)`, `icon(x, y, emoji)`.
+`stripe`, `tree(x, y, scale, seed)`, `smoke(x, y, seed)`, `flames(x, y)`, `outline(points, stroke, fill, lw)`, `icon(x, y, emoji)`,
+`uvRect(x, y, u0, v0, u1, v1, h)` (adds a flat rectangle on a tile to the path; u/v = -.5..+.5 along the map's x/y), `shadow(x, y, f)`,
+`ledges(x, y, f, h, base, floorH, rgb)` (balconies), `rooftop(x, y, f, h, seed)` (water tank / AC boxes / aerial on a flat roof).
+Real-city details (sidewalks, zebra crossings, traffic lights, street lamps and trees, balconies, rooftop things, beaches) are only
+drawn when zoomed in (`G.cam.z` >= .6), so big zoomed-out cities stay fast. Building looks are picked from the tile seed
+(`gx * 131 + gy`), the same in 2D and 3D.
 Tile size 64×32 (`G.HW`=32, `G.HH`=16); `f` scales a footprint (1 = whole tile; for an N×N building use up to N).
 `G.light.night` is true at night (draw lit windows/lamps). `G.time` is real seconds for animation.
 

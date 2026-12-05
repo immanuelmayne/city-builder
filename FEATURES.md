@@ -62,6 +62,8 @@ buildings and roads become rubble), `G.startFire(i)`, `G.setLevel(i, lvl)`, `G.s
 - Input asks: `inspectClick(i, sx, sy)`, `pointerTool(i, sx, sy, dragging)`, `key(e)`.
 - 3D (features/view3d.js): `mesh3d(P, kind)` add shapes with `P.box/flat/cyl/wall/quad` (kind 'static' = city mesh, call
   `G.view3d.invalidate()` when your shapes change; 'dynamic' = every frame); ask `walkBlocked(x, z, body)` makes things solid for the walker.
+  Walking extras (features/walkmore.js): `walkMap(ctx, at(x, z) -> [px, py], scale)` marks things on the walking map; `trafficGhosts(add)`
+  puts the walker in the car lanes (cars and buses stop behind them). `G.walkmore` = bus rides (wait / board / get off) and road safety.
 
 **Drawing helpers** `G.gfx`: `ctx, sh(rgb, shade)` (applies day/night light), `poly(points, fill)`, `diamond(x, y, f)`,
 `box(x, y, f, h, rgb)`, `roof(x, y, f, h, rh, rgb)`, `faceQuad`, `wins(x, y, f, h, base, floorH, cols, seed, glassRgb)`,

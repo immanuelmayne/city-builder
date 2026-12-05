@@ -248,7 +248,7 @@ function updateTransit(dt) {
     const [a, b] = busQueue.shift(), ra = adjRoad(a), rb = adjRoad(b);
     if (ra >= 0 && rb >= 0) {
       const p = bfsPath([ra], j => j === rb, isRoad);
-      if (p && p.length > 1) buses.push({ path: p, s: 0, dir: 1, wait: Math.random() * 2, c: buses.length % 2 ? [60, 150, 230] : [245, 180, 40] });
+      if (p && p.length > 1) buses.push({ path: p, s: 0, dir: 1, wait: Math.random() * 2, c: buses.length % 2 ? [60, 150, 230] : [245, 180, 40], from: a, to: b }); // from / to: the bus stops at each end
     }
   }
   const mult = G.speed ? Math.min(2.2, G.SPEEDS[G.speed]) : 0;
@@ -278,8 +278,12 @@ function updateTransit(dt) {
   // buses don't drive into the car in front of them (cars already wait behind buses)
   const T = G.traffic, busInWay = (b, ns) => {
     if (!T || !T.busSeg || !T.carAhead) return false;
-    const q = T.busSeg(Object.assign({}, b, { s: G.clamp(ns, 0, b.path.length - 1) }));
-    return !!q && T.carAhead(q[0], q[1], q[2] - .05, .52, b);
+    const s = G.clamp(ns, 0, b.path.length - 1), q = T.busSeg(Object.assign({}, b, { s }));
+    if (!q) return false;
+    if (T.carAhead(q[0], q[1], q[2] - .05, .52, b)) return true;
+    // and not into someone just round the corner on the next piece of road (a person standing in the road, a car)
+    const k = G.clamp(Math.floor(s), 0, b.path.length - 2), nx = b.dir > 0 ? b.path[k + 2] : b.path[k - 1];
+    return nx !== undefined && T.carAhead(q[1], nx, q[2] - 1.05, .52, b);
   };
   buses = buses.filter(b => move(b, 1.6 / (1 + Math.max(0, ((cong && cong[b.path[Math.floor(b.s)]]) || 0) - .6)), isRoad, busInWay));
   // trains don't run into each other where their tracks are shared
@@ -302,6 +306,7 @@ G.on('sprites', list => {
   const z = G.cam.z, x0 = G.cam.x - G.W / 2 / z - 60, x1 = G.cam.x + G.W / 2 / z + 60;
   const vis = q => { if (G.view3d && G.view3d.active) return true; const wx = (q.gx - q.gy) * HW; return wx > x0 && wx < x1; };
   for (const b of buses) {
+    if (b.rider) continue; // you are sitting inside it: features/walkmore.js draws its inside instead
     const q = posAlong(b.path, b.s), dx = q.dx * b.dir, dy = q.dy * b.dir, gx = q.gx - dy * .16, gy = q.gy + dx * .16;
     if (vis(q)) list.push({ gx, gy, draw: () => G.drawVehicle(gx, gy, q.h, dx, dy, .3, .1, 7, b.c, [150, 200, 240]) });
   }
@@ -375,4 +380,6 @@ G.on('newCity', () => { G.ext.transit = { v: 1 }; });
 G.on('load', () => { if (!G.ext.transit) G.ext.transit = { v: 1 }; });
 G.transit.rebuild = () => { net.dirty = true; ensure(); };
 G.transit.vehicles = () => ({ buses, trains });
+G.transit.posAlong = posAlong;
+G.transit.adjRoad = adjRoad;
 })();

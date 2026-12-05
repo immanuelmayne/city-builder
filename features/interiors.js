@@ -302,7 +302,7 @@ function moveRoom(rm, dt) {
       const p = ((tm * .08 + m.ph) % 1), x = m.x0 + (m.x1 - m.x0) * p;
       M.box(x, m.z, .06, .06, .05, .05, [190, 140, 80]);
     } else if (m.kind === 'spin') {
-      const an = tm * .5;
+      const an = tm * .5 + (m.ph || 0); // (m.ph lets features/indoorfun.js stop the turntable)
       obox(m.x, m.z, .3, .16, .014, .065, an, m.c); obox(m.x, m.z, .16, .14, .079, .05, an, [190, 225, 245]);
       for (const [p, q] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const u = p * .1, v = q * .065; obox(m.x + u * Math.cos(an) - v * Math.sin(an), m.z + u * Math.sin(an) + v * Math.cos(an), .05, .02, .012, .032, an, [30, 30, 30]); }
     } else if (m.sp) { // running back and forth in the pen

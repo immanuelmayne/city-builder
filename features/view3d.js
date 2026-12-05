@@ -818,9 +818,10 @@ function buildLod() { // a very simple city (flat ground + one box per building)
       let col = t.water ? [50, 128, 200] : t.b === 'road' ? [92, 96, 104] : t.tree ? [76, 136, 64] : [104, 170, 80];
       if (!G.owned[i]) col = col.map(v => v * .55);
       flat(x, z, x + 1, z + 1, y, C(col), t.water ? 2 : 0);
+      hTop[i] = y; // so clicks stop at hills (and buildings, below) while the chunk is still this simple version
       if (t.b && t.b !== 'road' && t.b !== 'part' && t.b !== 'rail') {
         const zoneT = G.isZone(t.b), def = G.buildings[t.b], s = zoneT ? 1 : (def && def.size) || 1, h = zoneT ? (t.lvl ? .1 + t.lvl * .1 : 0) : .3;
-        if (h) box(x + s / 2, z + s / 2, s * .8, s * .8, y, h, t.b === 'R' ? [214, 186, 150] : t.b === 'C' ? [150, 176, 210] : t.b === 'I' ? [196, 184, 120] : [190, 186, 176]);
+        if (h) hTop[i] = box(x + s / 2, z + s / 2, s * .8, s * .8, y, h, t.b === 'R' ? [214, 186, 150] : t.b === 'C' ? [150, 176, 210] : t.b === 'I' ? [196, 184, 120] : [190, 186, 176]);
       }
     }
     c.lodCount = B.n / 12 - c.lodFirst;
@@ -881,7 +882,8 @@ function updateChunks(dt) {
   }
 }
 function chunkVisible(c) { // skip chunks outside the view (all 8 corners beyond the same edge of the screen)
-  const xs = [c.x0, c.x1], ys = [-.8, c.top + 3], zs = [c.z0, c.z1], out = [0, 0, 0, 0, 0, 0];
+  // 2-3 tile buildings anchored near the edge reach up to 2 tiles past it (+x / +z), roofs and trees a little either way
+  const xs = [c.x0 - .5, c.x1 + 2], ys = [-.8, c.top + 3], zs = [c.z0 - .5, c.z1 + 2], out = [0, 0, 0, 0, 0, 0];
   for (const x of xs) for (const y of ys) for (const z of zs) {
     const cx = M[0] * x + M[4] * y + M[8] * z + M[12], cy = M[1] * x + M[5] * y + M[9] * z + M[13];
     const cz = M[2] * x + M[6] * y + M[10] * z + M[14], cw = M[3] * x + M[7] * y + M[11] * z + M[15];

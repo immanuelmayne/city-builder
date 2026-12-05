@@ -549,10 +549,52 @@ G.earn = (amount, i = -1, label) => {
 G.SAVE_KEY = 'city-builder-save-v1'; // the old one-city save; moved into a slot the first time the game opens
 G.CITIES_KEY = 'city-builder-cities';
 G.cityKey = id => 'city-builder-city-' + id;
+// Challenge runs (features/scenarios.js) are kept apart from your own cities: their own slots (city-builder-run-<id>)
+// and their own list (city-builder-runs, each entry has scn = the challenge id). A city with G.ext.scenario saves there,
+// so challenges never show up in 🏙️ My cities and never overwrite one of your cities.
+G.RUNS_KEY = 'city-builder-runs';
+G.runKey = id => 'city-builder-run-' + id;
+G.RUNS_MOVED_KEY = 'city-builder-runs-moved'; // set once old saves were checked for challenge runs
 G.cityId = null;
+G.lastCityId = null; // the last one of your own cities (not a challenge) that was played
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const readList = () => { try { const l = JSON.parse(localStorage.getItem(G.CITIES_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
 const writeList = l => { try { localStorage.setItem(G.CITIES_KEY, JSON.stringify(l)); } catch (e) { } };
+const readRuns = () => { try { const l = JSON.parse(localStorage.getItem(G.RUNS_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+const writeRuns = l => { try { localStorage.setItem(G.RUNS_KEY, JSON.stringify(l)); } catch (e) { } };
+G.isRun = () => !!(G.ext && G.ext.scenario && G.ext.scenario.id); // is the city being played a challenge?
+// Older versions saved challenge runs in the normal city list. Move them (slot and all) into the challenge list.
+// Entries marked scn are always checked; every slot is looked at once (then RUNS_MOVED_KEY is set). Nothing is deleted
+// unless its copy was written first.
+function moveRuns() {
+  const cities = readList(); let full = false;
+  try { full = !localStorage.getItem(G.RUNS_MOVED_KEY); } catch (e) { return 0; }
+  if (!cities.length) { if (full) try { localStorage.setItem(G.RUNS_MOVED_KEY, '1'); } catch (e) { } return 0; }
+  const runs = readRuns(), keep = []; let moved = 0, ok = true;
+  for (const c of cities) {
+    if (!c || !(c.scn || full)) { keep.push(c); continue; }
+    let raw = null, scn = null;
+    try { raw = localStorage.getItem(G.cityKey(c.id)); const d = raw && JSON.parse(raw); scn = d && d.ext && d.ext.scenario && d.ext.scenario.id; } catch (e) { }
+    if (!scn) { keep.push(c); continue; }
+    try { localStorage.setItem(G.runKey(c.id), raw); } catch (e) { ok = false; keep.push(c); continue; }
+    try { localStorage.removeItem(G.cityKey(c.id)); } catch (e) { }
+    const r = Object.assign({}, c, { scn: String(scn) });
+    for (let k = runs.length - 1; k >= 0; k--) if (runs[k].id === c.id) runs.splice(k, 1);
+    runs.push(r); moved++;
+  }
+  if (moved) { writeRuns(runs); writeList(keep); }
+  if (full && ok) try { localStorage.setItem(G.RUNS_MOVED_KEY, '1'); } catch (e) { }
+  if (moved && G.lastCityId && !keep.some(c => c && c.id === G.lastCityId)) G.lastCityId = null;
+  return moved;
+}
+G.moveRuns = moveRuns;
+// challenge runs, newest first: [{ id, scn, name, pop, day, money, N, stars, done, t }]
+G.runs = () => { G.cities(); return readRuns().sort((a, b) => b.t - a.t); };
+G.deleteRun = id => {
+  try { localStorage.removeItem(G.runKey(id)); } catch (e) { }
+  writeRuns(readRuns().filter(c => c.id !== id));
+  if (G.cityId === id) { G.cityId = null; G.playing = false; }
+};
 G.cities = () => {
   try { // move the old one-city save into the list
     const old = localStorage.getItem(G.SAVE_KEY);
@@ -565,6 +607,7 @@ G.cities = () => {
       localStorage.removeItem(G.SAVE_KEY);
     }
   } catch (e) { }
+  moveRuns();
   return readList().sort((a, b) => b.t - a.t);
 };
 G.deleteCity = id => {
@@ -583,23 +626,29 @@ G.serialize = () => {
 G.save = () => {
   if (!G.playing || G.viewOnly) return false; // never save someone else's shared city over your own
   if (!G.cityId) G.cityId = newId();
-  const id = G.cityId;
-  try { localStorage.setItem(G.cityKey(id), JSON.stringify(G.serialize())); }
+  const id = G.cityId, run = G.isRun();
+  try { localStorage.setItem(run ? G.runKey(id) : G.cityKey(id), JSON.stringify(G.serialize())); }
   catch (e) {
     console.warn('save failed', e);
     G.toast('💾 There is no room to save. Delete an old city from 🏙️ My cities.', 'bad');
     return false;
   }
-  const l = readList().filter(c => c.id !== id);
-  l.push({ id, name: G.cityName, pop: G.S.pop, day: G.day, money: G.money, N: G.N, scn: !!(G.ext.scenario && G.ext.scenario.id), t: Date.now() });
-  writeList(l);
+  const meta = { id, name: G.cityName, pop: G.S.pop, day: G.day, money: G.money, N: G.N, t: Date.now() };
+  if (run) {
+    const s = G.ext.scenario;
+    writeRuns(readRuns().filter(c => c.id !== id).concat(Object.assign(meta, { scn: s.id, stars: s.stars || 0, done: !!s.done })));
+  } else {
+    writeList(readList().filter(c => c.id !== id).concat(meta));
+    G.lastCityId = id;
+  }
   return true;
 };
-G.loadSave = id => { // the city with this id, or the one being played, or the most recent one
+G.loadSave = id => { // the city or challenge run with this id, or the one being played, or your most recent city
   try {
     id = id || G.cityId || (G.cities()[0] || {}).id;
     if (!id) return null;
-    const d = JSON.parse(localStorage.getItem(G.cityKey(id)));
+    const run = readRuns().some(c => c.id === id);
+    const d = JSON.parse(localStorage.getItem(run ? G.runKey(id) : G.cityKey(id)));
     if (!d || !d.tiles) return null;
     d.id = id;
     if (d.v === 1) { d.N = 48; d.tiles = d.tiles.map(a => [a[0], a[1], TYPES_V1[a[2]] || '', a[3], a[4], a[5], 0, -1]); d.v = 2; }
@@ -614,6 +663,7 @@ G.loadData = d => {
   G.map = d.tiles.map(a => Object.assign(G.newTile(Math.min(99, a[4]) / 100), { water: !!a[0], tree: !!a[1], b: a[2] || '', lvl: a[3], fire: a[5] || 0, h: a[6] || 0, p: a[7] ?? -1 }));
   if (d.owned) for (let i = 0; i < G.N * G.N; i++) G.owned[i] = d.owned.charCodeAt(i) === 49 ? 1 : 0;
   G.ext = d.ext || {};
+  if (!G.viewOnly && !G.isRun()) G.lastCityId = G.cityId;
   if (d.cam) Object.assign(G.cam, d.cam);
   G.emit('load', d);
   G.begin();

@@ -13,6 +13,7 @@ const cam = V.cam = { tx: 24, tz: 24, yaw: Math.PI / 4, pitch: .62, dist: 22, sp
 // walking as a person: position, which way you face, and the on-screen joystick
 const walk = V.walk = { on: false, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, jx: 0, jy: 0, hop: 0, vy: 0 };
 const EYE = .09; // eye height (a house is about .3 tall)
+const PITCH = V.PITCH = 1.4; // you can look up and down about 80 degrees
 
 // ---------- mesh builder ----------
 // vertex: position(3) normal(3) colour(3) uv(3: u, v, kind 0 plain / 1 windows / 2 water / 3 grass / 4 lamp, glows at night / 5 lamp light on the road)
@@ -453,7 +454,11 @@ function setupCamera(W, H) {
     eye = [cam.tx + cam.dist * cp * Math.sin(cam.yaw), ty + cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.cos(cam.yaw)];
     f = norm([cam.tx - eye[0], ty - eye[1], cam.tz - eye[2]]);
   }
-  const r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
+  let r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
+  if (walk.on && walk.roll) { // falling over (features/walkmore.js): tip the picture sideways
+    const c = Math.cos(walk.roll), s = Math.sin(walk.roll), r0 = r;
+    r = [r0[0] * c + u[0] * s, r0[1] * c + u[1] * s, r0[2] * c + u[2] * s]; u = [u[0] * c - r0[0] * s, u[1] * c - r0[1] * s, u[2] * c - r0[2] * s];
+  }
   basis = { f, r, u, aspect: W / H };
   const view = new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -dot(r, eye), -dot(u, eye), dot(f, eye), 1]);
   const near = walk.on ? .01 : .1, far = walk.on ? G.N * 1.6 : cam.dist * 4 + G.N * 2, t = 1 / Math.tan(FOV / 2), nf = 1 / (near - far);
@@ -751,7 +756,7 @@ function walkStep(dt) {
   if (k.has('w') || k.has('arrowup')) fwd += 1; if (k.has('s') || k.has('arrowdown')) fwd -= 1;
   if (k.has('d')) side += 1; if (k.has('a')) side -= 1;
   if (k.has('q') || k.has('arrowleft')) walk.yaw += dt * 1.8; if (k.has('e') || k.has('arrowright')) walk.yaw -= dt * 1.8;
-  if (k.has('r')) walk.pitch = G.clamp(walk.pitch + dt, -1.2, 1.2); if (k.has('f')) walk.pitch = G.clamp(walk.pitch - dt, -1.2, 1.2);
+  if (k.has('r') || k.has('pageup')) walk.pitch = G.clamp(walk.pitch + dt, -PITCH, PITCH); if (k.has('f') || k.has('pagedown')) walk.pitch = G.clamp(walk.pitch - dt, -PITCH, PITCH);
   const l = Math.hypot(fwd, side); if (l > 1) { fwd /= l; side /= l; }
   const swim = swimming(walk.x, walk.z);
   const sp = (k.has('shift') ? 3.2 : 1.4) * (swim ? .55 : 1) * dt, sx = Math.sin(walk.yaw), cz = Math.cos(walk.yaw);
@@ -822,6 +827,7 @@ function tileColor(i) {
   else if (b === 'I') c = a.lvl ? [222, 180, 60] : [240, 215, 140];
   else if (b === 'park') c = [70, 170, 70];
   else if (b === 'rail') c = [150, 120, 90];
+  else if (b === 'busstop') c = [42, 125, 225];
   else if (b) c = [215, 215, 225];
   else if (t.tree) c = [46, 112, 52];
   else c = G.filter('groundColor', [118, 170, 88], t, i);
@@ -881,6 +887,7 @@ function drawMini() {
   const R = miniZoom, sc = S / (R * 2);
   c.drawImage(mapImg, (walk.x - R) * 1, (walk.z - R) * 1, R * 2, R * 2, 0, 0, S, S);
   void sc;
+  G.emit('walkMap', c, (x, z) => [(x - walk.x + R) * sc, (z - walk.z + R) * sc], sc); // features mark things on the map (bus stops...)
   drawArrow(c, S / 2, S / 2, heading(), 9);
 }
 let picker = null, pickCv = null, pickScale = 1;
@@ -890,7 +897,7 @@ function openPicker() {
     picker.innerHTML = `<div class="card"><button class="x" title="Close">✕</button><h2>🚶 Where do you want to go?</h2>
       <p style="margin:0">Tap a street, park, grass or water (you can swim!). You can't stand on buildings.</p><canvas></canvas>
       <div class="legend"><span><i style="background:#3e404a"></i>Roads</span><span><i style="background:#60c460"></i>Homes</span><span><i style="background:#568ce6"></i>Shops</span>
-      <span><i style="background:#deb43c"></i>Factories</span><span><i style="background:#46a046"></i>Parks</span><span><i style="background:#d7d7e1"></i>Buildings</span><span><i style="background:#377dc8"></i>Water</span></div></div>`;
+      <span><i style="background:#deb43c"></i>Factories</span><span><i style="background:#46a046"></i>Parks</span><span><i style="background:#d7d7e1"></i>Buildings</span><span><i style="background:#377dc8"></i>Water</span><span><i style="background:#2a7de1"></i>🚏 Bus stops</span></div></div>`;
     document.body.appendChild(picker);
     pickCv = picker.querySelector('canvas');
     picker.querySelector('.x').onclick = closePicker;
@@ -908,6 +915,7 @@ function openPicker() {
   pickCv.style.width = pickCv.style.height = W + 'px'; pickCv.width = pickCv.height = W * k;
   const c = pickCv.getContext('2d'); c.setTransform(k, 0, 0, k, 0, 0); c.imageSmoothingEnabled = false;
   c.drawImage(mapImg, 0, 0, W, W);
+  G.emit('walkMap', c, (x, z) => [x * pickScale, z * pickScale], pickScale);
   if (walk.on) drawArrow(c, walk.x * pickScale, walk.z * pickScale, heading(), 10);
   picker.querySelector('h2').textContent = walk.on ? '🗺️ Where do you want to go?' : '🚶 Where do you want to start?';
   picker.hidden = false;
@@ -961,7 +969,7 @@ function buildBar() {
     if (a === 'w') { if (walk.on) V.walkStop(); else V.walkStart(); return; }
     if (walk.on) { // buttons turn and tilt your head while walking
       if (a === 'l') walk.yaw += Math.PI / 4; if (a === 'r') walk.yaw -= Math.PI / 4;
-      if (a === 'u') walk.pitch = G.clamp(walk.pitch + .2, -1.2, 1.2); if (a === 'd') walk.pitch = G.clamp(walk.pitch - .2, -1.2, 1.2);
+      if (a === 'u') walk.pitch = G.clamp(walk.pitch + .2, -PITCH, PITCH); if (a === 'd') walk.pitch = G.clamp(walk.pitch - .2, -PITCH, PITCH);
       if (a === 'x') V.exit();
       return;
     }
@@ -1051,7 +1059,7 @@ addEventListener('pointermove', e => {
   if (e.pointerType !== 'touch') G.hover = pick3d(e.clientX, e.clientY);
   G.mouse = { x: e.clientX, y: e.clientY };
   if (!drag) return;
-  if (drag.mode === 'two' && pointers.size >= 2) {
+  if (drag.mode === 'two' && pointers.size >= 2 && !walk.on) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, ang = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     cam.dist = G.clamp(drag.dist * drag.d / d, 2.5, G.N * 1.7);
@@ -1060,12 +1068,12 @@ addEventListener('pointermove', e => {
     return;
   }
   if (drag.mode === 'look') {
-    walk.yaw -= (e.clientX - drag.x) * .006; walk.pitch = G.clamp(walk.pitch - (e.clientY - drag.y) * .005, -1.2, 1.2);
+    walk.yaw -= (e.clientX - drag.x) * .006; walk.pitch = G.clamp(walk.pitch - (e.clientY - drag.y) * .005, -PITCH, PITCH);
     drag.x = e.clientX; drag.y = e.clientY; return;
   }
-  if (walk.on && drag.mode === 'two') { // two fingers while walking: look around too
+  if (walk.on && drag.mode === 'two' && pointers.size >= 2) { // two fingers while walking: look around (and up and down) too
     const [a, b] = [...pointers.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    walk.yaw -= (mx - drag.mx) * .006; walk.pitch = G.clamp(walk.pitch - (my - drag.my) * .005, -1.2, 1.2); drag.mx = mx; drag.my = my; return;
+    walk.yaw -= (mx - drag.mx) * .006; walk.pitch = G.clamp(walk.pitch - (my - drag.my) * .005, -PITCH, PITCH); drag.mx = mx; drag.my = my; return;
   }
   if (drag.mode === 'pan') { const k = cam.dist / G.H * 1.6; move(-(e.clientX - drag.x) * k, (e.clientY - drag.y) * k / Math.max(.35, Math.sin(cam.pitch))); drag.x = e.clientX; drag.y = e.clientY; return; }
   if (drag.mode === 'orbit') {

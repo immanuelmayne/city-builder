@@ -91,6 +91,9 @@ const SOUNDS = {
   pause: () => { tone(784, .07, { type: 'triangle', vol: .03 }); tone(523, .09, { type: 'triangle', vol: .03, delay: .07 }); },
   fast: () => notes([523, 659, 784], .05, { d: .07, vol: .028 }),
   error: () => tone(330, .16, { to: 220, type: 'triangle', vol: .04 }),
+  honk: () => { tone(415, .16, { type: 'square', vol: .022 }); tone(523, .16, { type: 'square', vol: .016 }); tone(415, .2, { type: 'square', vol: .022, delay: .22 }); tone(523, .2, { type: 'square', vol: .016, delay: .22 }); },
+  bump: () => { noise(.18, { vol: .09, freq: 500, to: 120, kind: 'lowpass' }); tone(160, .22, { to: 60, vol: .06, type: 'triangle' }); tone(900, .35, { to: 1500, vol: .012, type: 'sine', delay: .2 }); },
+  ding: () => { tone(1318, .5, { type: 'sine', vol: .03 }); tone(1046, .6, { type: 'sine', vol: .025, delay: .18 }); },
   bird: () => {
     const n = 2 + (Math.random() * 3 | 0), base = 2600 + Math.random() * 900;
     for (let k = 0; k < n; k++) tone(base, .07, { to: base * (1.25 + Math.random() * .2), vol: .01, delay: k * (.09 + Math.random() * .04) });

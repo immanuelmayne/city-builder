@@ -22,7 +22,7 @@ function enterable(t) {
 }
 // the building you are standing next to: { i: anchor tile, d: distance }
 function doorNear() {
-  const w = W(); if (!w || !w.on || room) return null;
+  const w = W(); if (!w || !w.on || room || w.riding) return null; // (not while sitting on a bus)
   const N = G.N, gx = Math.floor(w.x), gz = Math.floor(w.z);
   let best = null; const seen = new Set();
   for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
@@ -331,7 +331,8 @@ function walkInside(dt) {
   if (k.has('w') || k.has('arrowup')) fwd += 1; if (k.has('s') || k.has('arrowdown')) fwd -= 1;
   if (k.has('d')) side += 1; if (k.has('a')) side -= 1;
   if (k.has('q') || k.has('arrowleft')) w.yaw += dt * 1.8; if (k.has('e') || k.has('arrowright')) w.yaw -= dt * 1.8;
-  if (k.has('r')) w.pitch = G.clamp(w.pitch + dt, -1.2, 1.2); if (k.has('f')) w.pitch = G.clamp(w.pitch - dt, -1.2, 1.2);
+  const P = G.view3d.PITCH || 1.4; // look up and down about 80 degrees
+  if (k.has('r') || k.has('pageup')) w.pitch = G.clamp(w.pitch + dt, -P, P); if (k.has('f') || k.has('pagedown')) w.pitch = G.clamp(w.pitch - dt, -P, P);
   const l = Math.hypot(fwd, side); if (l > 1) { fwd /= l; side /= l; }
   const sp = (k.has('shift') ? .9 : .45) * dt, sx = Math.sin(w.yaw), cz = Math.cos(w.yaw);
   const dx = (-sx * fwd + cz * side) * sp, dz = (-cz * fwd - sx * side) * sp;

@@ -26,15 +26,33 @@ function vehicle(gx, gy, h, dx, dy, L, Wd, H, rgb, glass) {
     [gx - dx * L - ex * Wd, gy - dy * L - ey * Wd], [gx - dx * L + ex * Wd, gy - dy * L + ey * Wd]];
   const flat = z => c.flatMap(q => P(q[0], q[1], z));
   ctx.globalAlpha = .25; poly(flat(-1), '#000'); ctx.globalAlpha = 1;
+  const det = G.cam.z > .6 && !G.far, night = G.light.night;
+  const quad = (a, b, u1, u2, z1, z2) => { // a window / door on the wall from corner a to corner b
+    const l = (u, w) => P(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, w), p = [l(u1, z1), l(u2, z1), l(u2, z2), l(u1, z2)];
+    ctx.moveTo(p[0][0], p[0][1]); for (let k = 1; k < 4; k++) ctx.lineTo(p[k][0], p[k][1]); ctx.closePath();
+  };
   for (let k = 0; k < 4; k++) {
     const a = c[k], b = c[(k + 1) % 4], nx = (a[0] + b[0]) / 2 - gx, ny = (a[1] + b[1]) / 2 - gy;
     if (nx + ny <= 1e-3) continue;
-    const m = ny > nx ? .7 : .86;
+    const m = ny > nx ? .7 : .86, fw = nx * dx + ny * dy; // fw > 0: the front, < 0: the back, 0: a long side
     poly([...P(a[0], a[1], 0), ...P(b[0], b[1], 0), ...P(b[0], b[1], H), ...P(a[0], a[1], H)], sh(rgb, m));
-    if (glass && G.cam.z > .4) {
-      const l = (u, w) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, w];
-      const q = [l(.1, H * .5), l(.9, H * .5), l(.9, H * .85), l(.1, H * .85)];
-      poly(q.flatMap(r => P(r[0], r[1], r[2])), G.light.night ? '#ffd877' : sh(glass, m));
+    if (!glass || G.cam.z <= .4) continue;
+    ctx.beginPath();
+    if (Math.abs(fw) > 1e-3 || !det) quad(a, b, .12, .88, H * (fw > 0 ? .4 : .5), H * .86); // windscreen / back window (or one band, far out)
+    else { // a row of windows along the side
+      const n = Math.max(2, Math.round(L * 2 / .085));
+      for (let j = 0; j < n; j++) quad(a, b, (j + .14) / n, (j + .86) / n, H * .5, H * .86);
+    }
+    ctx.fillStyle = night ? '#ffd877' : sh(glass, m); ctx.fill();
+    if (det && Math.abs(fw) < 1e-3) { // a door near the front, and the wheels
+      const toB = (b[0] - a[0]) * dx + (b[1] - a[1]) * dy > 0, du = toB ? .78 : .1, U = u => a[0] + (b[0] - a[0]) * u, V = u => a[1] + (b[1] - a[1]) * u;
+      ctx.beginPath(); quad(a, b, du, du + .12, .6, H * .86);
+      for (const u of [.18, .82]) { const [wx, wy] = P(U(u), V(u), 1.3); ctx.moveTo(wx + 1.7, wy); ctx.arc(wx, wy, 1.7, 0, 6.2832); }
+      ctx.fillStyle = sh([40, 42, 48]); ctx.fill();
+    }
+    if (night && fw > 1e-3) { // headlights
+      ctx.beginPath(); for (const u of [.2, .8]) { const [hx, hy] = P(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, H * .2); ctx.moveTo(hx + 1.1, hy); ctx.arc(hx, hy, 1.1, 0, 6.2832); }
+      ctx.fillStyle = '#fff6d0'; ctx.fill();
     }
   }
   poly(flat(H), sh(rgb, 1.05));

@@ -120,6 +120,134 @@ ok(!r.acct.moved, 'old saves only move once');
 ok(JSON.parse(store.get('city-builder-cities')).length === 1, 'guest keeps Guestburg');
 void benCity;
 
+// ---------- 🔑 sign in by typing a name ----------
+r = await A.create({ name: 'Dex', avatar: '🤖', color: '#5ec8ff', code: '5555' });
+const dex = r.acct;
+A.signOut();
+r = await A.signInByName('', '');
+ok(r.error === 'name', 'sign in needs a name');
+r = await A.signInByName('Nobody Here', '1234');
+ok(r.error === 'missing' && /isn't on this device yet/.test(r.msg) && /Move to another device/.test(r.msg), 'unknown name: not-on-this-device message');
+r = await A.signInByName('dex', '');
+ok(r.error === 'code' && G.acct === null, 'account with a code asks for the code');
+r = await A.signInByName('  DEX ', '0000');
+ok(r.error === 'wrong' && G.acct === null, 'wrong code refused when signing in by name');
+r = await A.signInByName('Dex', '5555');
+ok(r.acct && G.acct && G.acct.id === dex.id, 'sign in by name (any case, spaces) + code works');
+A.signOut();
+r = await A.signInByName('cleo');
+ok(r.acct && G.acct.name === 'Cleo', 'sign in by name with no code');
+A.signOut();
+
+// ---------- 📲 move an account to another device ----------
+const web = W => Object.assign(W, { TextEncoder, TextDecoder, CompressionStream, DecompressionStream });
+const src = boot(); web(src.window); src.flush();
+const SA = src.G.accounts;
+r = await SA.create({ name: 'Mia', avatar: '🦄', color: '#ff6fb5', code: '2580' });
+const mia = r.acct;
+await SA.signIn(mia.id, '2580');
+src.G.newCity({ name: 'Miatown', seed: 3, size: 32 }); src.flush(); src.G.save();
+const miaCity = src.G.cityId;
+src.store.set(src.G.key('city-builder-challenges'), JSON.stringify({ green: 2, river: 1 }));
+src.store.set(src.G.key('city-builder-sound'), 'fx');
+r = await SA.pack(mia.id, '1111');
+ok(r.error && !r.data, 'moving needs the secret code');
+r = await SA.pack(mia.id, '2580');
+ok(r.data && /^[zgj][A-Za-z0-9_-]+$/.test(r.data), 'account packed into link data');
+const packed = r.data, link = SA.moveLink(packed);
+ok(link.includes('#acct=' + packed), 'move link uses #acct=');
+const unpacked = await SA.readMove(link);
+ok(!JSON.stringify(unpacked).includes('2580'), 'the plain secret code is not in the link');
+ok(unpacked.acct.hash === mia.hash && unpacked.acct.salt === mia.salt, 'salt + hash travel');
+ok(Object.keys(unpacked.keys).every(k => !k.startsWith('city-builder-acct')), 'keys travel without the device prefix');
+SA.signOut();
+
+// a fresh device (its own storage) with someone else on it
+const dst = boot(); web(dst.window); dst.flush();
+const DA = dst.G.accounts;
+r = await DA.create({ name: 'Zed', avatar: '🐸', color: '#7dff9b' });
+const zed = r.acct;
+await DA.signIn(zed.id); dst.G.newCity({ name: 'Zedburg', seed: 4, size: 32 }); dst.flush(); dst.G.save(); DA.signOut();
+const zedKeysBefore = [...dst.store.entries()].filter(([k]) => k.startsWith('city-builder-acct-' + zed.id)).map(e => e.join('=')).sort().join('|');
+r = await DA.signInByName('Mia', '2580');
+ok(r.error === 'missing', 'before moving, Mia is not on the new device');
+const m = await DA.readMove(packed);
+r = await DA.addMoved(m, '');
+ok(r.error && DA.list().length === 1, 'adding a moved account still needs its code');
+r = await DA.addMoved(m, '9999');
+ok(r.error && !DA.find(mia.id), 'wrong code: not added');
+r = await DA.addMoved(m, '2580');
+ok(r.acct && r.acct.id === mia.id && !r.merged && !r.renamed && dst.G.acct.id === mia.id, 'moved account added and signed in');
+ok(dst.G.cities().some(c => c.id === miaCity && c.name === 'Miatown'), "Mia's city arrived");
+ok(dst.G.loadSave(miaCity) && dst.G.loadSave(miaCity).cityName === 'Miatown', "Mia's city opens on the new device");
+ok(JSON.parse(dst.store.get(dst.G.key('city-builder-challenges'))).green === 2, "Mia's stars arrived");
+ok(dst.store.get(dst.G.key('city-builder-sound')) === 'fx', "Mia's settings arrived");
+DA.signOut();
+ok(!(await DA.signIn(mia.id, '0000')) && (await DA.signIn(mia.id, '2580')), 'code still required on the new device');
+DA.signOut();
+r = await DA.signInByName('mia', '2580');
+ok(r.acct, 'sign in by name works after moving');
+DA.signOut();
+const zedKeysAfter = [...dst.store.entries()].filter(([k]) => k.startsWith('city-builder-acct-' + zed.id)).map(e => e.join('=')).sort().join('|');
+ok(zedKeysAfter === zedKeysBefore, "other accounts' data untouched");
+
+// ---------- merge: the same account comes again ----------
+// on the new device Mia plays Miatown later (newer) and starts a second city
+await DA.signIn(mia.id, '2580');
+const dd = dst.G.loadSave(miaCity); dst.G.loadData(dd); dst.flush(); dst.G.money = 777; dst.G.save();
+dst.G.newCity({ name: 'Newplace', seed: 6, size: 32 }); dst.flush(); dst.G.save();
+const newplace = dst.G.cityId;
+dst.store.set(dst.G.key('city-builder-challenges'), JSON.stringify({ green: 1, sky: 3 }));
+dst.store.set(dst.G.key('city-builder-sound'), 'off');
+DA.signOut();
+// on the old device Mia makes another city; the old Miatown copy there is older
+await new Promise(res => setTimeout(res, 5));
+await SA.signIn(mia.id, '2580');
+src.G.newCity({ name: 'Oldplace', seed: 9, size: 32 }); src.flush(); src.G.save();
+const oldplace = src.G.cityId;
+r = await SA.pack(mia.id, '2580');
+r = await DA.addMoved(await DA.readMove(r.data), '2580');
+ok(r.acct && r.merged && DA.list().filter(a => a.id === mia.id).length === 1, 'same account merged, not doubled');
+const names = dst.G.cities().map(c => c.name).sort().join();
+ok(names === 'Miatown,Newplace,Oldplace', `merged city list (${names})`);
+ok(dst.G.loadSave(miaCity).money === 777, 'the newer copy of Miatown was kept');
+ok(dst.G.loadSave(newplace) && dst.G.loadSave(oldplace), 'cities from both devices open');
+const stars = JSON.parse(dst.store.get(dst.G.key('city-builder-challenges')));
+ok(stars.green === 2 && stars.sky === 3 && stars.river === 1, 'best stars of both kept');
+ok(dst.store.get(dst.G.key('city-builder-sound')) === 'off', "this device's settings kept on merge");
+DA.signOut();
+
+// ---------- same name, different account -> "Name 2" ----------
+const src2 = boot(); web(src2.window); src2.flush();
+r = await src2.G.accounts.create({ name: 'Zed', avatar: '🐲', color: '#ff7a7a' });
+r = await src2.G.accounts.pack(r.acct.id);
+r = await DA.addMoved(await DA.readMove(r.data));
+ok(r.acct && r.renamed && r.acct.name === 'Zed 2', `same name, other account renamed (${r.acct && r.acct.name})`);
+ok(DA.find(zed.id).name === 'Zed' && DA.list().length === 3, 'the Zed already here is untouched');
+DA.signOut();
+
+// ---------- broken links ----------
+for (const bad of ['', 'zAAAA', 'j!!', 'hello', packed.slice(0, packed.length >> 1)]) {
+  let fine = false; try { await DA.readMove(bad); fine = true; } catch (e) { }
+  ok(!fine, 'broken link refused: ' + JSON.stringify(bad.slice(0, 12)));
+}
+const enc = d => src.G.share.encode(d);
+const evilAcct = { id: 'abcd1234', name: '<b>Eve</b>', avatar: '😀', color: '#ffd23f', salt: '0'.repeat(32), hash: null, t: 1 };
+let thrown = false;
+try { await DA.readMove(await enc({ k: 'city-builder-account', v: 1, acct: evilAcct, keys: { 'city-builder-acct-x:evil': '1' } })); } catch (e) { thrown = true; }
+ok(thrown, 'a link that writes into other accounts is refused');
+thrown = false; try { await DA.readMove(await enc({ k: 'city-builder-account', v: 1, acct: Object.assign({}, evilAcct, { id: '../x' }), keys: {} })); } catch (e) { thrown = true; }
+ok(thrown, 'a link with a strange id is refused');
+thrown = false; try { await DA.readMove(await enc({ v: 2, N: 8, tiles: [] })); } catch (e) { thrown = true; }
+ok(thrown, 'a city link is not an account link');
+const ev = await DA.readMove(await enc({ k: 'city-builder-account', v: 1, acct: evilAcct, keys: JSON.parse('{"city-builder-sound":"fx","__proto__":{"polluted":1}}') }));
+ok(ev.acct.name === 'bEve/b' && !/[<>]/.test(ev.acct.name), 'HTML stripped from names');
+ok(Object.keys(ev.keys).join() === 'city-builder-sound' && !({}).polluted, '__proto__ keys stripped');
+r = await DA.addMoved({ k: 'nope' });
+ok(r.error === '😕 That account link is broken', 'bad data -> broken message');
+ok(src.errors.length === 0 && dst.errors.length === 0 && src2.errors.length === 0, 'no errors on either device' +
+  [...src.errors, ...dst.errors, ...src2.errors].join('\n'));
+
 ok(errors.length === 0, 'no errors' + (errors.length ? ': ' + errors.join('\n') : ''));
 console.log(fails ? `\n${fails} FAILED` : '\nall accounts tests passed');
 process.exit(fails ? 1 : 0);

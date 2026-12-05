@@ -77,3 +77,7 @@ Tile size 64×32 (`G.HW`=32, `G.HH`=16); `f` scales a footprint (1 = whole tile;
 **UI**: `G.ui.modal(id, title, html | element, { wide, onClose })`, `G.ui.closeModal(id)`, `G.ui.menuButton(label, fn)`,
 `G.ui.topButton(icon, title, fn)`, `G.ui.startOption(html)` (new-city screen; read values in `G.filter('newCityOpts', ...)`), `G.$(id)`.
 CSS classes available: `.card .row`, `.big`, `.big.primary`, `button.on`, `.pos`, `.neg`.
+
+**Map** (features/map.js): every building and tool shows on the minimap / big map by itself, with its icon and a colour made
+from its name (or set `mapColor: [r, g, b]` on the building or tool). Tools that put nothing down go in `G.cityMap.NOT_THINGS`.
+`G.cityMap.render(scale, icons)` gives a cached top-down picture (redrawn only when the city changes); `G.cityMap.openBig({ title, hint, pick(i) })` opens the big map.

@@ -220,10 +220,10 @@ T.busSeg = b => {
   const k = G.clamp(Math.floor(b.s), 0, n - 2), f = G.clamp(b.s - k, 0, 1);
   return b.dir > 0 ? [b.path[k], b.path[k + 1], f] : [b.path[k + 1], b.path[k], 1 - f];
 };
-// is a car (or another bus) just in front of p on road piece a -> b? (buses wait for it)
+// is a car (or another bus, a parade, a walker) just in front of p on road piece a -> b? (buses wait for it; a bus skips only its own ghost)
 T.carAhead = (a, b, p, gap, self) => {
   const l = occ.get(segKey(a, b)); if (!l) return false;
-  for (const c of l) if (!c.gone && (!c.ghost || (c.who && c.who !== self)) && c.p > p && c.p - p - (c.len || 0) < gap) return true;
+  for (const c of l) if (!c.gone && (!c.ghost || c.who !== self) && c.p > p && c.p - p - (c.len || 0) < gap) return true;
   return false;
 };
 // how far the car can drive without touching anyone in front (same piece of road, or the back of the next piece)
@@ -319,7 +319,8 @@ G.on('sprites', list => {
     const a = c.path[c.k], b = c.path[c.k + 1];
     const ax = a % N, ay = (a / N) | 0, bx = b % N, by = (b / N) | 0;
     const gx = ax + (bx - ax) * c.p, gy = ay + (by - ay) * c.p, wx = (gx - gy) * HW, wy = (gx + gy) * HH;
-    if (wx < x0 || wx > x1 || wy < y0 || wy > y1) continue;
+    // 3D (and the walker's car colliders) needs every car, not only the ones in the old 2D view
+    if (!(G.view3d && G.view3d.active) && (wx < x0 || wx > x1 || wy < y0 || wy > y1)) continue;
     list.push({ gx, gy, draw: () => G.drawCar(a, b, c.p, c.c, undefined, c.kd) });
   }
 });

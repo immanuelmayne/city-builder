@@ -101,7 +101,16 @@
     background: #161d2e; padding: calc(14px + env(safe-area-inset-top, 0px)) 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
   #cityDrawer .dhead h2 { margin: 0; font-size: 20px; }
   #cityDrawer .dhead .x { width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 16px; background: #26304a; }
-  #cityList { display: grid; gap: 4px; }
+  #cityDrawer .dtabs { display: flex; gap: 6px; min-width: 0; }
+  #cityDrawer .dtabs button { padding: 7px 11px; font-size: 15px; font-weight: 700; border-radius: 20px; white-space: nowrap; }
+  #cityList, #chalList { display: grid; gap: 4px; }
+  #cityList[hidden], #chalList[hidden] { display: none; }
+  #cityList .empty, #chalList .empty { color: var(--mut); text-align: center; margin: 18px 4px; }
+  #startTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+  #startTabs .stab { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 6px; margin: 0; border-radius: 14px; }
+  #startTabs .stab .si { font-size: 30px; line-height: 1.1; }
+  #startTabs .stab small { font-weight: 400; font-size: 12px; color: var(--mut); }
+  #chalBtn { border-color: rgba(255,210,63,.45); }
   #cityList .big { width: 100%; padding: 11px; font-size: 16px; font-weight: 700; }
   #cityList .cityDel { width: 48px; }
   .cityRow { display: flex; gap: 6px; }
@@ -249,8 +258,9 @@
 
 <div id="cityDrawer" hidden>
   <div class="dwr">
-    <div class="dhead"><h2>🏙️ My cities</h2><button class="x" id="dX" title="Close">✕</button></div>
+    <div class="dhead"><div class="dtabs"><button id="tabCities" class="on" data-tab="cities">🏙️ My Cities</button><button id="tabChal" data-tab="chal">🏆 Challenges</button></div><button class="x" id="dX" title="Close">✕</button></div>
     <div id="cityList"></div>
+    <div id="chalList" hidden></div>
   </div>
 </div>
 
@@ -268,7 +278,10 @@
     <button class="big" id="setupBack" hidden>← Back</button>
     <div id="startMain">
       <div id="startMore"></div>
-      <button class="big" id="citiesBtn" hidden>🏙️ My cities</button>
+      <div id="startTabs">
+        <button class="big stab" id="citiesBtn"><span class="si">🏙️</span><b>My Cities</b><small id="citiesCount">No cities yet</small></button>
+        <button class="big stab" id="chalBtn"><span class="si">🏆</span><b>Challenges</b><small id="chalCount">Goals and stars</small></button>
+      </div>
       <button class="big" id="sHelp">❓ How to play</button>
     </div>
   </div>
@@ -299,6 +312,7 @@
 <script src="features/sounds.js"></script>
 <script src="features/shops.js"></script>
 <script src="features/interiors.js"></script>
+<script src="features/indoorfun.js"></script>
 <script src="features/view3d.js"></script>
 <script src="features/share.js"></script>
 <script src="js/main.js"></script>

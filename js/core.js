@@ -566,30 +566,38 @@ G.cityId = null;
 G.lastCityId = null; // the last one of your own cities (not a challenge) that was played
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const readList = () => { try { const l = JSON.parse(localStorage.getItem(G.CITIES_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
-const writeList = l => { try { localStorage.setItem(G.CITIES_KEY, JSON.stringify(l)); } catch (e) { } };
+const writeList = l => { try { localStorage.setItem(G.CITIES_KEY, JSON.stringify(l)); return true; } catch (e) { return false; } };
 const readRuns = () => { try { const l = JSON.parse(localStorage.getItem(G.RUNS_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
-const writeRuns = l => { try { localStorage.setItem(G.RUNS_KEY, JSON.stringify(l)); } catch (e) { } };
+const writeRuns = l => { try { localStorage.setItem(G.RUNS_KEY, JSON.stringify(l)); return true; } catch (e) { return false; } };
 G.isRun = () => !!(G.ext && G.ext.scenario && G.ext.scenario.id); // is the city being played a challenge?
 // Older versions saved challenge runs in the normal city list. Move them (slot and all) into the challenge list.
 // Entries marked scn are always checked; every slot is looked at once (then RUNS_MOVED_KEY is set). Nothing is deleted
-// unless its copy was written first.
+// unless its copy AND the challenge list that points to it were written first.
 function moveRuns() {
   const cities = readList(); let full = false;
   try { full = !localStorage.getItem(G.RUNS_MOVED_KEY); } catch (e) { return 0; }
   if (!cities.length) { if (full) try { localStorage.setItem(G.RUNS_MOVED_KEY, '1'); } catch (e) { } return 0; }
-  const runs = readRuns(), keep = []; let moved = 0, ok = true;
+  const runs = readRuns(), keep = [], copied = []; let moved = 0, ok = true;
   for (const c of cities) {
     if (!c || !(c.scn || full)) { keep.push(c); continue; }
     let raw = null, scn = null;
     try { raw = localStorage.getItem(G.cityKey(c.id)); const d = raw && JSON.parse(raw); scn = d && d.ext && d.ext.scenario && d.ext.scenario.id; } catch (e) { }
     if (!scn) { keep.push(c); continue; }
     try { localStorage.setItem(G.runKey(c.id), raw); } catch (e) { ok = false; keep.push(c); continue; }
-    try { localStorage.removeItem(G.cityKey(c.id)); } catch (e) { }
+    copied.push(c.id);
     const r = Object.assign({}, c, { scn: String(scn) });
     for (let k = runs.length - 1; k >= 0; k--) if (runs[k].id === c.id) runs.splice(k, 1);
     runs.push(r); moved++;
   }
-  if (moved) { writeRuns(runs); writeList(keep); }
+  if (moved) {
+    if (!writeRuns(runs)) { // no room for the challenge list: take the copies back, everything stays where it was
+      for (const id of copied) try { localStorage.removeItem(G.runKey(id)); } catch (e) { }
+      return 0;
+    }
+    // the old slots go only once the city list no longer shows them (if that fails they stay in both lists: nothing lost)
+    if (writeList(keep)) for (const id of copied) try { localStorage.removeItem(G.cityKey(id)); } catch (e) { }
+    else ok = false;
+  }
   if (full && ok) try { localStorage.setItem(G.RUNS_MOVED_KEY, '1'); } catch (e) { }
   if (moved && G.lastCityId && !keep.some(c => c && c.id === G.lastCityId)) G.lastCityId = null;
   return moved;
@@ -609,7 +617,8 @@ G.cities = () => {
       const d = JSON.parse(old), id = newId();
       if (d && d.tiles) {
         localStorage.setItem(G.cityKey(id), old);
-        writeList([...readList(), { id, name: d.cityName, pop: 0, day: d.day, money: d.money, N: d.N || 48, t: Date.now() }]);
+        // no room for the list: undo the copy and keep the old save for next time
+        if (!writeList([...readList(), { id, name: d.cityName, pop: 0, day: d.day, money: d.money, N: d.N || 48, t: Date.now() }])) { localStorage.removeItem(G.cityKey(id)); throw new Error('full'); }
       }
       localStorage.removeItem(G.SAVE_KEY);
     }
@@ -641,12 +650,17 @@ G.save = () => {
     return false;
   }
   const meta = { id, name: G.cityName, pop: G.S.pop, day: G.day, money: G.money, N: G.N, t: Date.now() };
+  let listed;
   if (run) {
     const s = G.ext.scenario;
-    writeRuns(readRuns().filter(c => c.id !== id).concat(Object.assign(meta, { scn: s.id, stars: s.stars || 0, done: !!s.done })));
+    listed = writeRuns(readRuns().filter(c => c.id !== id).concat(Object.assign(meta, { scn: s.id, stars: s.stars || 0, done: !!s.done })));
   } else {
-    writeList(readList().filter(c => c.id !== id).concat(meta));
-    G.lastCityId = id;
+    listed = writeList(readList().filter(c => c.id !== id).concat(meta));
+    if (listed) G.lastCityId = id;
+  }
+  if (!listed) { // the city is saved but the list that finds it is not: it would vanish after a reload
+    G.toast('💾 There is no room to save. Delete an old city from 🏙️ My cities.', 'bad');
+    return false;
   }
   return true;
 };

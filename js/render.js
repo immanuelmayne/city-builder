@@ -366,7 +366,7 @@ function parkedCar(x, y, i, seed) { // -> the driveway side, or -1
 // shop awning: stripes of colour and white over the shop windows
 function awning(x, y, f, h1, h2, c) {
   for (let fi = 0; fi < 2; fi++) {
-    const [ax, ay, bx, by, m] = faces(x, y, f);
+    const [ax, ay, bx, by, m] = faces(x, y, f)[fi];
     ctx.fillStyle = sh(c, m); faceQuad(ax, ay, bx, by, 0, 1, h1, h2);
     if (!detail()) continue;
     ctx.beginPath(); for (let k = 0; k < 8; k += 2) qp(ax, ay, bx, by, k / 8, (k + 1) / 8, h1, h2);

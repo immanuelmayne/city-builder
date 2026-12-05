@@ -136,7 +136,12 @@ function decorate(rm) {
 }
 function buildExtra(rm) {
   const M = G.view3d.mesh, { d, kind } = rm;
-  if (kind === 'home') { M.box(.95, .045, .08, .08, 0, .17, [235, 240, 245]); M.box(.95, .045, .07, .07, .004, .16, [250, 250, 255]); }
+  if (kind === 'home') { // the fridge: a hollow box open at the front, so the door (drawExtra) shows the food when it swings open
+    const W = [235, 240, 245];
+    M.box(.95, .008, .08, .006, 0, .17, W); M.box(.913, .045, .006, .08, 0, .17, W); M.box(.987, .045, .006, .08, 0, .17, W); // back, sides
+    M.box(.95, .045, .08, .08, 0, .006, W); M.box(.95, .045, .08, .08, .164, .006, W); // floor, top
+    M.box(.95, .013, .068, .002, .006, .158, [250, 250, 255]); // bright inside
+  }
   if (kind === 'factory') { M.box(.6, d * .6 + .17, .05, .05, 0, .075, [70, 70, 80]); M.box(.6, d * .6 + .17, .056, .056, .07, .006, [240, 190, 40]); }
 }
 // moves the room's own animals and machines (pauses, jumps, feeding)

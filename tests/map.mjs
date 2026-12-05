@@ -106,6 +106,17 @@ M.openLook(); ok(M.isOpen(), 'look-around map opens'); M.closeBig();
 M.toggleMini(true); G.emit('frame', .2);
 const mini = G.$('cmapMini'); ok(mini && !mini.hidden, 'the corner minimap shows');
 M.toggleMini(false); G.emit('frame', .2); ok(mini.hidden, 'and hides');
+// each account keeps its own minimap choice (the guest just hid it)
+{
+  const A = G.accounts, saveCity = G.cityId, maya = (await A.create({ name: 'Maya' })).acct;
+  await A.signIn(maya.id); G.playing = true; M.toggleMini(true); G.emit('frame', .2);
+  ok(!mini.hidden, 'Maya shows her minimap');
+  A.signInGuest(); G.playing = true; G.emit('frame', .2);
+  ok(mini.hidden, "the guest's hidden minimap stays hidden after Maya used hers");
+  await A.signIn(maya.id); G.playing = true; G.emit('frame', .2);
+  ok(!mini.hidden, 'and Maya gets hers back when she signs in');
+  A.signInGuest(); G.playing = true; G.cityId = saveCity;
+}
 for (let k = 0; k < 3; k++) { G.emit('frame', .2); G.draw(.1); }
 // walking map (features/view3d.js) goes through the same big map
 if (G.view3d && G.view3d.openMap) { G.view3d.openMap(); ok(M.isOpen(), '3D walk map opens the big map'); M.closeBig(); }

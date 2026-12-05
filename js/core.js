@@ -68,12 +68,19 @@ const RUDE_PART = ['poop', 'fart', 'butth', 'fuck', 'fuk', 'shit', 'bitch', 'cun
   'slut', 'whore', 'porn', 'nazi', 'penis', 'vagina', 'boob', 'nigg', 'fag', 'retard', 'dildo', 'stupid', 'idiot', 'diarrh', 'vomit', 'barf', 'booger', 'snot'];
 const RUDE_WORD = ['poo', 'poos', 'pee', 'pees', 'peepee', 'wee', 'weewee', 'butt', 'butts', 'bum', 'bums', 'ass', 'arse', 'dick', 'cock', 'sex', 'sexy', 'tit', 'tits',
   'turd', 'turds', 'dumb', 'hell', 'suck', 'sucks', 'loser', 'puke', 'pooh', 'toot', 'stinky', 'smelly', 'dork', 'nerd'];
+// real names and places that happen to hide a rude part (Scunthorpe, Matsushita, Harshit, Saltwater...) - cut out before checking
+const SAFE_PART = /scunthorp|(?<=[aeiou])shita|s+h+i+t+a+k+e|[kr]shit|fuku|farthing|twater|scrap|peniston|nazi[ramh]|fag[ai]n|barf(?:ord|ield)/g;
 const rx = w => new RegExp(w.split('').map(c => c + '+').join(''));
 const RUDE_P = RUDE_PART.map(rx), RUDE_W = RUDE_WORD.map(w => new RegExp('^' + rx(w).source + '$'));
 G.badName = name => {
   const s = String(name || '').toLowerCase().replace(/[0@4]/g, c => ({ 0: 'o', '@': 'a', 4: 'a' })[c]).replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[5$]/g, 's').replace(/7/g, 't');
-  const squashed = s.replace(/[^a-z]/g, ''), words = s.split(/[^a-z]+/).filter(Boolean);
-  return RUDE_P.some(r => r.test(squashed)) || words.some(w => RUDE_W.some(r => r.test(w)));
+  const words = s.split(/[^a-z]+/).filter(Boolean);
+  // rude parts only count inside one word, but tiny pieces stick together (p.o.o.p, fu ck, shi t, sc unt)
+  const groups = [];
+  let glue = false;
+  for (const w of words) { if (groups.length && (glue || w.length === 1)) groups[groups.length - 1] += w; else groups.push(w); glue = w.length <= 2; }
+  const rudePart = g => { const cut = g.replace(SAFE_PART, '-'); return RUDE_P.some(r => r.test(cut)); };
+  return groups.some(rudePart) || words.concat(groups).some(w => RUDE_W.some(r => r.test(w)));
 };
 G.dateText = () => `${G.MONTHS[Math.floor(G.day / 30) % 12]} ${G.day % 30 + 1}, Year ${Math.floor(G.day / 360) + 1}`;
 
@@ -665,6 +672,7 @@ G.loadData = d => {
   G.ext = d.ext || {};
   if (!G.viewOnly && !G.isRun()) G.lastCityId = G.cityId;
   if (d.cam) Object.assign(G.cam, d.cam);
+  if (G.fitCam) G.fitCam();
   G.emit('load', d);
   G.begin();
 };
@@ -679,6 +687,7 @@ G.newCity = (opts = {}) => {
   G.cityName = opts.name.slice(0, 24); G.money = 25000; G.day = G.START_DAY; G.tax = 9; G.msIdx = 0; G.acc = 0; G.moveIns = 0;
   G.genMap(opts.seed, opts);
   G.cam.x = 0; G.cam.y = (G.N - 1) * G.HH; G.cam.z = Math.min(1.1, Math.max(.6, (G.W || 1200) / 1400));
+  if (G.fitCam) G.fitCam();
   G.emit('newCity', opts); // features set up G.ext.<feature>, ownership, scenario goals...
   G.begin();
   G.toast(G.filter('welcomeText', `🏗️ Welcome to ${G.cityName}! Draw a road 🛣️, zone Homes 🏠 next to it, then build a ⚡ Power Plant.`));

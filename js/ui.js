@@ -227,7 +227,15 @@ G.initUI = () => {
   $('cityDrawer').addEventListener('pointerdown', e => { if (e.target === $('cityDrawer')) G.ui.closeCities(); });
   addEventListener('keydown', e => { // Esc closes the top-most window
     if (e.key !== 'Escape') return;
-    if (!$('cityDrawer').hidden) G.ui.closeCities(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('menu').hidden) $('menu').hidden = true;
+    // highest z-index wins; on a tie the later one in the page is drawn on top (the start screen can't be closed)
+    let top = null, topZ = -Infinity;
+    document.querySelectorAll('.modal:not(#start), #cityDrawer').forEach(m => {
+      if (m.hidden) return;
+      const z = +getComputedStyle(m).zIndex || 0;
+      if (z >= topZ) { top = m; topZ = z; }
+    });
+    if (!top) return;
+    if (top.id === 'cityDrawer') G.ui.closeCities(); else if (top.id.startsWith('m-')) G.ui.closeModal(top.id.slice(2)); else top.hidden = true;
   });
   $('hClose').onclick = () => { $('help').hidden = true; };
   document.querySelector('#help .htabs').onclick = e => { // How to play tabs

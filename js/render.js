@@ -25,6 +25,7 @@ const { HW, HH } = G;
 G.resize = () => {
   G.DPR = Math.min(2, window.devicePixelRatio || 1); G.W = innerWidth; G.H = innerHeight;
   cv.width = G.W * G.DPR | 0; cv.height = G.H * G.DPR | 0; cv.style.width = G.W + 'px'; cv.style.height = G.H + 'px';
+  if (G.N) G.fitCam(); // a bigger window can raise the zoom floor
 };
 // tile centre in world coords (including elevation)
 G.tileXY = i => { const x = i % G.N, y = (i / G.N) | 0, t = G.map[i]; return [(x - y) * HW, (x + y) * HH - (t ? t.h * G.EL : 0)]; };
@@ -51,6 +52,8 @@ G.clampCam = () => {
   const mx = Math.max(0, N * HW - (G.W || 900) / (2 * z) * .6), my = Math.max(0, N * HH - (G.H || 700) / (2 * z) * .6), cy = (N - 1) * HH;
   c.x = G.clamp(c.x, -mx, mx); c.y = G.clamp(c.y, cy - my, cy + my);
 };
+// bring the saved / current zoom inside the allowed range (old saves could be zoomed out further than the floor)
+G.fitCam = () => { G.cam.z = G.clamp(G.cam.z || 1, G.minZoom(), 2.8); G.clampCam(); };
 G.zoomAt = (sx, sy, nz) => {
   nz = G.clamp(nz, G.minZoom(), 2.8); const a = G.s2w(sx, sy); G.cam.z = nz; const b = G.s2w(sx, sy);
   G.cam.x += a.x - b.x; G.cam.y += a.y - b.y; G.clampCam();

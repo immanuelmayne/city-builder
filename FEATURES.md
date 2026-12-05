@@ -67,9 +67,15 @@ buildings and roads become rubble), `G.startFire(i)`, `G.setLevel(i, lvl)`, `G.s
 
 **Drawing helpers** `G.gfx`: `ctx, sh(rgb, shade)` (applies day/night light), `poly(points, fill)`, `diamond(x, y, f)`,
 `box(x, y, f, h, rgb)`, `roof(x, y, f, h, rh, rgb)`, `faceQuad`, `wins(x, y, f, h, base, floorH, cols, seed, glassRgb)`,
-`stripe`, `tree(x, y, scale, seed)`, `smoke(x, y, seed)`, `flames(x, y)`, `outline(points, stroke, fill, lw)`, `icon(x, y, emoji)`,
-`uvRect(x, y, u0, v0, u1, v1, h)` (adds a flat rectangle on a tile to the path; u/v = -.5..+.5 along the map's x/y), `shadow(x, y, f)`,
+`stripe`, `tree(x, y, scale, seed, tint, kind)` (kind 0 round, 1 pine, 2 palm, 3 bush), `smoke(x, y, seed)`, `flames(x, y)`, `outline(points, stroke, fill, lw)`, `icon(x, y, emoji)`,
+`uvRect(x, y, u0, v0, u1, v1, h)` (adds a flat rectangle on a tile to the path; u/v = -.5..+.5 along the map's x/y), `shadow(x, y, f, h)` and
+`blob(x, y, r, h)` (record a cast shadow; all shadows are painted next frame with one fill, pointing away from the sun),
 `ledges(x, y, f, h, base, floorH, rgb)` (balconies), `rooftop(x, y, f, h, seed)` (water tank / AC boxes / aerial on a flat roof).
+**Ground picture**: everything flat (ground, water, roads, markings, beaches, driveways, flowers, and a building's
+optional `def.flat(t, x, y, gx, gy, i)`) is painted once into an off-screen picture in daylight and copied each frame
+with a multiply fill for the light. It repaints when the map, view, zoom or ground colour filters change; call
+`G.groundDirty()` if your feature changes how the ground looks some other way. Don't animate things in `drawGround`.
+`G.drawCar(a, b, p, rgb, lane, kind)`: kind 0 car, 1 van, 2 lorry. `G.skyRGB(f)` gives the sky colour (sunrise / sunset too).
 Real-city details (sidewalks, zebra crossings, traffic lights, street lamps and trees, balconies, rooftop things, beaches) are only
 drawn when zoomed in (`G.cam.z` >= .6), so big zoomed-out cities stay fast. Building looks are picked from the tile seed
 (`gx * 131 + gy`), the same in 2D and 3D.

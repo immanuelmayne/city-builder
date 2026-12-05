@@ -20,7 +20,7 @@ const y0 = c + 13; clearArea(G, c - 8, y0 - 1, c + 8, y0 + 3);
 G.money += 1e5;
 for (let x = c - 8; x <= c + 8; x++) put(G, 'road', x, y0 - 1);
 const pop0 = G.S.pop; void pop0;
-G.recompute(); const cj0 = G.S.cj, happy0 = G.S.happy;
+G.recompute(); const cj0 = G.S.cj, happy0 = G.S.happy, demR0 = G.S.demR, demC0 = G.S.demC;
 let m = G.money;
 ok(put(G, 'carshop', c - 4, y0), 'placed a Car Shop');
 ok(m - G.money === G.buildings.carshop.cost, `Car Shop cost $${m - G.money}`);
@@ -31,6 +31,7 @@ const csI = G.idx(c - 4, y0), psI = G.idx(c + 3, y0);
 ok(G.map[csI].b === 'carshop' && G.map[G.idx(c - 3, y0 + 1)].p === csI, 'car shop covers 2x2');
 G.recompute();
 ok(G.S.cj >= cj0 + 30, `stores give jobs (${cj0} -> ${G.S.cj})`);
+ok(G.S.demR >= demR0 && G.S.demC <= demC0 && (G.S.demR > demR0 || G.S.demC < demC0), `store jobs count for zone demand (R ${demR0.toFixed(2)} -> ${G.S.demR.toFixed(2)}, C ${demC0.toFixed(2)} -> ${G.S.demC.toFixed(2)})`);
 ok(G.S.happy >= happy0, `stores don't make people sadder (${happy0.toFixed(1)} -> ${G.S.happy.toFixed(1)})`);
 // money rules: can't place what you can't afford, and money never goes below $0
 const keep = G.money; G.money = 100;

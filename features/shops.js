@@ -100,6 +100,9 @@ G.on('recompute', S => {
   const workers = S.workers || 0, before = S.unemp || 0;
   const now = workers > 0 ? Math.max(0, workers - S.cj - S.ij) / workers : 0;
   S.unemp = now; S.happy += Math.min(6, happy) + (before - now) * 35;
+  // the core worked out zone demand before these jobs were added: more jobs -> more people want to move in, fewer shops needed
+  const pop = S.pop || 0;
+  S.demR += jobs / (45 + pop * .08); S.demC -= jobs / (20 + pop * .04);
 });
 G.on('infoRows', (rows, i) => {
   const t = G.map[G.anchorOf(i)], d = STORES[t.b];

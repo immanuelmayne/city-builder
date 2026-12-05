@@ -95,6 +95,39 @@ const under = [...Array(11)].map((_, k) => G.idx(c, c - 5 + k)).find(i => G.sky[
 ok(under >= 0 && !V.walkBlocked(under % G.N + .5, ((under / G.N) | 0) + .5), 'you walk right under the track');
 if (errors.length) fail('errors in 3D');
 
+// ---------- the track goes up over tall buildings ----------
+{
+  const ti = G.idx(c - 5, y), tile = G.map[ti], EL = G.EL;
+  const rel = i => S.deckAt(i) - G.map[i].h * EL;
+  const base0 = rel(ti);
+  ok(base0 >= 40 - 1e-6 && base0 < 60, `over a house the deck stays low (${base0})`);
+  tile.b = 'C'; G.setLevel(ti, 3); G.emit('levelChanged', ti, 2, 3); S.rebuild();
+  const hi = rel(ti);
+  ok(G.map[ti].lvl === 3 && hi > 62 + 30, `the track is higher than the skyscraper (${hi})`);
+  // ramps: the height never changes by more than 12 px between neighbouring track tiles, and it comes back down
+  let maxStep = 0;
+  for (const i of S.tiles) for (const j of [i + 1, i + G.N]) if (G.sky[j] && j % G.N !== 0) maxStep = Math.max(maxStep, Math.abs(S.deckAt(i) - S.deckAt(j) - (G.map[i].h - G.map[j].h) * EL));
+  ok(maxStep <= 12 + 1e-6, `slope limited (${maxStep})`);
+  const farI = G.idx(c - 5 - 8, y); ok(rel(farI) < hi - 30, 'the track comes back down away from the tower');
+  ok(rel(G.idx(c - 4, y)) > base0 + 5 && rel(G.idx(c - 6, y)) > base0 + 5, 'the track ramps up before and after the tower');
+  for (const i of S.tiles) { const t = G.map[i]; if (t.b === 'C' && t.lvl >= 3) ok(rel(i) > 60, 'deck clears every skyscraper'); }
+  // trains follow the sloped deck
+  const T = S.trains().find(t => t.path.includes(ti)), p0 = T.path, k = p0.indexOf(ti);
+  ok(k > 0 && k < p0.length - 1, 'the tower tile is on a train route');
+  const A = S.cars({ path: p0, s: k, dir: 1 })[0], B = S.cars({ path: p0, s: k - 1, dir: 1 })[0], M = S.cars({ path: p0, s: k - .5, dir: 1 })[0];
+  ok(Math.abs(A.h * EL - S.deckAt(ti)) < 1e-6, 'a train over the tower rides at the deck height');
+  ok(Math.abs(A.h - B.h) > .5 && M.h > Math.min(A.h, B.h) && M.h < Math.max(A.h, B.h), `the train rides the slope smoothly (${B.h.toFixed(2)} -> ${M.h.toFixed(2)} -> ${A.h.toFixed(2)})`);
+  G.draw(.05); V.buildMesh(); G.emit('mesh3d', V.parts, 'dynamic');
+  const b3 = V.lastBuffer(); for (let q = 0; q < b3.length; q++) if (!Number.isFinite(b3[q])) fail('NaN in 3D mesh over the tower');
+  // bulldoze the tower: the track drops again (the sky tile is lifted away first so the bulldozer reaches the building)
+  G.money = 100000; G.tool = 'bulldoze';
+  G.sky[ti] = 0; ok(G.applyTool(ti, false) && !G.map[ti].lvl, 'tower bulldozed'); G.sky[ti] = 1; S.changed();
+  S.rebuild();
+  ok(rel(ti) < 50, `the track drops after bulldozing the tower (${rel(ti)})`);
+  ok(rel(farI) < 50 && rel(G.idx(c - 4, y)) < 50, 'neighbours drop back too');
+  if (errors.length) fail('errors over the tower');
+}
+
 // ---------- bulldozing: the sky things first ----------
 G.money = 100000;
 const hb = G.map[s1].b;

@@ -499,7 +499,7 @@ V.ART = ART;
 V.mesh = { box, flat, wall, cyl, gable, tri, quad, C, PX, EYE, begin: () => { B = mk(); }, count: () => B.n / 12 };
 // shape makers for features: G.on('mesh3d', (P, kind) => ...) with kind 'static' (city mesh) or 'dynamic' (every frame)
 V.parts = { box, flat, cyl, wall, quad, C, groundY, PX };
-V.invalidate = () => { extraDirty = true; for (const c of chunks) c.dirty = true; }; // rebuild the city mesh (a few chunks per frame)
+V.invalidate = () => { extraDirty = true; }; // rebuild the shapes features add (G.on("mesh3d", ..., "static")); map changes are found by themselves
 
 // ---------- drawing ----------
 let sigT = 0;
@@ -690,7 +690,6 @@ function updateChunks(dt) {
     if (!extraVBO) extraVBO = gl.createBuffer();
     extraCount = B.n / 12; upload(extraVBO, B.buf, extraCount, gl.STATIC_DRAW);
   }
-  if (changed && (walk.on || (picker && !picker.hidden))) makeMapImage();
 }
 function chunkVisible(c) { // skip chunks outside the view (all 8 corners beyond the same edge of the screen)
   const xs = [c.x0, c.x1], ys = [-.8, c.top + 3], zs = [c.z0, c.z1], out = [0, 0, 0, 0, 0, 0];
@@ -919,48 +918,14 @@ function showWalkUI(on) {
 }
 
 // ---------- maps: a minimap while walking, and a big map to choose where to go ----------
-// the city seen from above, one pixel per tile (redrawn when the city changes)
-const mapImg = document.createElement('canvas');
-function tileColor(i) {
-  const t = G.map[i], a = G.map[G.anchorOf(i)], b = a.b;
-  let c;
-  if (t.water && t.b !== 'road') c = [55, 125, 200];
-  else if (t.b === 'road') c = [62, 64, 74];
-  else if (b === 'R') c = a.lvl ? [96, 196, 96] : [150, 220, 140];
-  else if (b === 'C') c = a.lvl ? [86, 140, 230] : [150, 185, 245];
-  else if (b === 'I') c = a.lvl ? [222, 180, 60] : [240, 215, 140];
-  else if (b === 'park') c = [70, 170, 70];
-  else if (b === 'rail') c = [150, 120, 90];
-  else if (b) c = [215, 215, 225];
-  else if (t.tree) c = [46, 112, 52];
-  else c = G.filter('groundColor', [118, 170, 88], t, i);
-  if (!G.owned[i]) c = c.map(v => v * .55);
-  return c;
-}
-function makeMapImage() {
-  const N = G.N; if (mapImg.width !== N) { mapImg.width = N; mapImg.height = N; }
-  const c = mapImg.getContext('2d'), img = c.createImageData(N, N);
-  for (let i = 0; i < N * N; i++) { const col = tileColor(i); img.data[i * 4] = col[0]; img.data[i * 4 + 1] = col[1]; img.data[i * 4 + 2] = col[2]; img.data[i * 4 + 3] = 255; }
-  c.putImageData(img, 0, 0);
-}
-function drawArrow(c, x, y, ang, r) {
-  c.save(); c.translate(x, y); c.rotate(ang);
-  c.fillStyle = '#ffd23f'; c.strokeStyle = '#1b1b1b'; c.lineWidth = 2;
-  c.beginPath(); c.moveTo(r, 0); c.lineTo(-r * .7, r * .65); c.lineTo(-r * .35, 0); c.lineTo(-r * .7, -r * .65); c.closePath(); c.fill(); c.stroke();
-  c.restore();
-}
+// the city seen from above is drawn by features/map.js (every kind of thing has its own colour; redrawn only when the city changes)
+const CM = () => G.cityMap;
 const heading = () => Math.atan2(-Math.cos(walk.yaw), -Math.sin(walk.yaw)); // map: x right, z down
 const mapCss = document.createElement('style');
 mapCss.textContent = `#v3map { position: fixed; left: 8px; top: 100px; z-index: 3; width: 156px; padding: 4px; background: rgba(18,24,38,.8); border: 1px solid rgba(255,255,255,.18); border-radius: 14px; }
     #v3map[hidden] { display: none; }
-    #v3map canvas { position: static; inset: auto; display: block; width: 146px; height: 146px; border-radius: 10px; cursor: pointer; image-rendering: pixelated; }
-    #v3map .mbtns { display: flex; gap: 4px; margin-top: 4px; } #v3map .mbtns button { flex: 1; min-height: 30px; padding: 0; }
-    #v3pick { position: fixed; inset: 0; z-index: 14; display: flex; align-items: center; justify-content: center; background: rgba(5,8,16,.7); }
-    #v3pick[hidden] { display: none; }
-    #v3pick .card { width: auto; max-width: 96vw; text-align: center; }
-    #v3pick canvas { position: static; inset: auto; display: block; margin: 8px auto; border-radius: 10px; cursor: crosshair; image-rendering: pixelated; touch-action: none; }
-    #v3pick .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; font-size: 12px; color: var(--mut); }
-    #v3pick .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }`;
+    #v3map canvas { position: static; inset: auto; display: block; width: 146px; height: 146px; border-radius: 10px; cursor: pointer; }
+    #v3map .mbtns { display: flex; gap: 4px; margin-top: 4px; } #v3map .mbtns button { flex: 1; min-height: 30px; padding: 0; }`;
 document.head.appendChild(mapCss);
 let mini = null, miniCv = null, miniZoom = 16;
 function buildMini() {
@@ -985,43 +950,19 @@ function drawMini() {
   if (!miniCv) return;
   const k = Math.min(2, window.devicePixelRatio || 1), S = 146;
   if (miniCv.width !== S * k) { miniCv.width = miniCv.height = S * k; }
-  const c = miniCv.getContext('2d'); c.setTransform(k, 0, 0, k, 0, 0); c.imageSmoothingEnabled = false;
+  const c = miniCv.getContext('2d'); c.setTransform(k, 0, 0, k, 0, 0); c.imageSmoothingEnabled = true;
   c.fillStyle = '#0e1322'; c.fillRect(0, 0, S, S);
-  const R = miniZoom, sc = S / (R * 2);
-  c.drawImage(mapImg, (walk.x - R) * 1, (walk.z - R) * 1, R * 2, R * 2, 0, 0, S, S);
-  void sc;
-  drawArrow(c, S / 2, S / 2, heading(), 9);
+  const R = miniZoom, s = 8; // the map picture has 8 pixels per tile
+  c.drawImage(CM().render(s, false), (walk.x - R) * s, (walk.z - R) * s, R * 2 * s, R * 2 * s, 0, 0, S, S);
+  CM().drawArrow(c, S / 2, S / 2, heading(), 9);
 }
-let picker = null, pickCv = null, pickScale = 1;
+// the big map: tap where you want to walk (tapping a building tells you what it is)
 function openPicker() {
-  if (!picker) {
-    picker = document.createElement('div'); picker.id = 'v3pick'; picker.hidden = true;
-    picker.innerHTML = `<div class="card"><button class="x" title="Close">✕</button><h2>🚶 Where do you want to go?</h2>
-      <p style="margin:0">Tap a street, park, grass or water (you can swim!). You can't stand on buildings.</p><canvas></canvas>
-      <div class="legend"><span><i style="background:#3e404a"></i>Roads</span><span><i style="background:#60c460"></i>Homes</span><span><i style="background:#568ce6"></i>Shops</span>
-      <span><i style="background:#deb43c"></i>Factories</span><span><i style="background:#46a046"></i>Parks</span><span><i style="background:#d7d7e1"></i>Buildings</span><span><i style="background:#377dc8"></i>Water</span></div></div>`;
-    document.body.appendChild(picker);
-    pickCv = picker.querySelector('canvas');
-    picker.querySelector('.x').onclick = closePicker;
-    picker.addEventListener('pointerdown', e => { if (e.target === picker) closePicker(); });
-    pickCv.addEventListener('pointerdown', e => {
-      const r = pickCv.getBoundingClientRect(), gx = Math.floor((e.clientX - r.left) / pickScale), gz = Math.floor((e.clientY - r.top) / pickScale);
-      if (!G.inb(gx, gz)) return;
-      if (V.walkAt(gz * G.N + gx)) closePicker(); else G.toast('🚧 You can\'t stand on a building. Pick a street, park, grass or water.', 'bad');
-    });
-  }
-  makeMapImage();
-  const N = G.N, size = Math.min(innerWidth * .86, innerHeight * .62, 560);
-  pickScale = Math.max(1, size / N);
-  const k = Math.min(2, window.devicePixelRatio || 1), W = Math.round(N * pickScale);
-  pickCv.style.width = pickCv.style.height = W + 'px'; pickCv.width = pickCv.height = W * k;
-  const c = pickCv.getContext('2d'); c.setTransform(k, 0, 0, k, 0, 0); c.imageSmoothingEnabled = false;
-  c.drawImage(mapImg, 0, 0, W, W);
-  if (walk.on) drawArrow(c, walk.x * pickScale, walk.z * pickScale, heading(), 10);
-  picker.querySelector('h2').textContent = walk.on ? '🗺️ Where do you want to go?' : '🚶 Where do you want to start?';
-  picker.hidden = false;
+  CM().openBig({ title: walk.on ? '🗺️ Where do you want to go?' : '🚶 Where do you want to start?',
+    hint: 'Tap a street, park, grass or water (you can swim!). You can\'t stand on buildings. Tap a name in the list to find it.',
+    pick: i => V.walkAt(i) || `🚧 You can't stand on that: ${CM().nameAt(i)}. Pick a street, park, grass or water.` });
 }
-function closePicker() { if (picker) picker.hidden = true; }
+function closePicker() { CM().closeBig(); }
 V.openMap = openPicker;
 function buildJoystick() {
   joy = document.createElement('div'); joy.id = 'v3joy'; joy.hidden = true; joy.title = 'Walk';
@@ -1112,7 +1053,6 @@ G.on('key', e => {
   if (k === 'v' && !e.ctrlKey && !e.metaKey) { V.toggle(); return true; }
   if (V.active && 'qerf'.includes(k) && k.length === 1) return true; // handled in keyPan
   if (V.active && k === 'g') { if (walk.on) V.walkStop(); else V.walkStart(); return true; }
-  if (picker && !picker.hidden && e.key === 'Escape') { closePicker(); return true; }
   if (walk.on && k === 'm') { openPicker(); return true; }
   if (walk.on && e.key === ' ') { e.preventDefault(); V.jump(); return true; }
   if (walk.on && e.key === 'Escape') { V.walkStop(); return true; }

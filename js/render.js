@@ -128,6 +128,12 @@ function uvRect(x, y, u0, v0, u1, v1, h = 0) {
 const uvx = (x, u, v) => x + (u - v) * HW, uvy = (y, u, v) => y + (u + v) * HH;
 // both front faces of a box: [ax, ay, bx, by, shade]
 const faces = (x, y, f) => [[x - HW * f, y, x, y + HH * f, .7], [x, y + HH * f, x + HW * f, y, .86]];
+// add a thin line to the current path as a filled shape (much cheaper to paint than a stroke): straight up/down lines
+// become rectangles, others a thin slanted strip w pixels tall
+function bar(x0, y0, x1, y1, w = 1) {
+  if (x0 === x1) { ctx.rect(x0 - w / 2, Math.min(y0, y1), w, Math.abs(y1 - y0)); return; }
+  ctx.moveTo(x0, y0 - w / 2); ctx.lineTo(x1, y1 - w / 2); ctx.lineTo(x1, y1 + w / 2); ctx.lineTo(x0, y0 + w / 2); ctx.closePath();
+}
 // soft dark patch under a building so it sits on the ground
 function shadow(x, y, f) { poly(diamond(x, y + 1.5, f + .1), 'rgba(0,0,0,.16)'); }
 // balcony slabs / floor ledges on both front faces, one per floor
@@ -144,9 +150,7 @@ function rooftop(x, y, f, h, seed, kinds = 3) {
   const r = G.hsh(seed, 5, 9) * kinds, ty = y - h, hw = f * .5;
   if (r < 1) { // water tank on legs
     const px = uvx(x, -hw * .4, -hw * .3), py = uvy(ty, -hw * .4, -hw * .3);
-    ctx.strokeStyle = sh([90, 90, 95]); ctx.lineWidth = .8; ctx.beginPath();
-    ctx.moveTo(px - 3, py); ctx.lineTo(px - 3, py - 4); ctx.moveTo(px + 3, py); ctx.lineTo(px + 3, py - 4); ctx.stroke();
-    ctx.fillStyle = sh([140, 105, 76]); ctx.beginPath(); ctx.moveTo(px - 4, py - 4); ctx.lineTo(px - 4, py - 10); ctx.lineTo(px, py - 13);
+    ctx.fillStyle = sh([140, 105, 76]); ctx.beginPath(); ctx.rect(px - 3.4, py - 4, .8, 4); ctx.rect(px + 2.6, py - 4, .8, 4); ctx.moveTo(px - 4, py - 4); ctx.lineTo(px - 4, py - 10); ctx.lineTo(px, py - 13);
     ctx.lineTo(px + 4, py - 10); ctx.lineTo(px + 4, py - 4); ctx.fill();
   } else if (r < 2) { // air-conditioning units
     const u = [[hw * .35, -hw * .2, .12], [-hw * .3, hw * .25, .1]]; // two boxes, drawn with one fill for sides and one for tops
@@ -162,8 +166,8 @@ function rooftop(x, y, f, h, seed, kinds = 3) {
     }
   } else { // aerial
     const px = uvx(x, hw * .3, hw * .3), py = uvy(ty, hw * .3, hw * .3);
-    ctx.strokeStyle = sh([110, 110, 115]); ctx.lineWidth = .9; ctx.beginPath();
-    ctx.moveTo(px, py); ctx.lineTo(px, py - 12); ctx.moveTo(px - 3, py - 9); ctx.lineTo(px + 3, py - 9); ctx.moveTo(px - 2, py - 6); ctx.lineTo(px + 2, py - 6); ctx.stroke();
+    ctx.beginPath(); ctx.rect(px - .45, py - 12, .9, 12); ctx.rect(px - 3, py - 9.4, 6, .8); ctx.rect(px - 2, py - 6.4, 4, .8);
+    ctx.fillStyle = sh([110, 110, 115]); ctx.fill();
   }
 }
 function tree(x, y, s, seed, tint) {
@@ -253,13 +257,13 @@ G.ZONE_TINT = ZONE_TINT;
 const SIGNS = [[220, 60, 60], [40, 150, 90], [60, 110, 210], [240, 160, 30], [170, 70, 190]];
 function fence(x, y, c, skip) { // low garden fence along the two front edges (not across the driveway side)
   if (!detail()) return;
-  ctx.strokeStyle = sh(c); ctx.lineWidth = 1; ctx.beginPath();
+  ctx.beginPath();
   const L = [x - HW * .94, y], B = [x, y + HH * .94], Rr = [x + HW * .94, y];
   for (const [P, Q] of skip === 2 ? [[B, Rr]] : skip === 0 ? [[L, B]] : [[L, B], [B, Rr]]) {
-    ctx.moveTo(P[0], P[1] - 3); ctx.lineTo(Q[0], Q[1] - 3);
-    for (let k = 0; k <= 6; k++) { const f = k / 6, px = P[0] + (Q[0] - P[0]) * f, py = P[1] + (Q[1] - P[1]) * f; ctx.moveTo(px, py); ctx.lineTo(px, py - 4); }
+    bar(P[0], P[1] - 3, Q[0], Q[1] - 3);
+    for (let k = 0; k <= 6; k++) { const f = k / 6; ctx.rect(P[0] + (Q[0] - P[0]) * f - .5, P[1] + (Q[1] - P[1]) * f - 4, 1, 4); }
   }
-  ctx.stroke();
+  ctx.fillStyle = sh(c); ctx.fill();
 }
 // a grey driveway from the house to the nearest road, sometimes with the family car on it
 function driveway(x, y, i, seed) { // -> the side it goes to (0..3), or -1
@@ -299,9 +303,9 @@ function bays(x, y, f, n, hd) {
 }
 function parking(x, y, u0, v0, u1, v1, n) { // white parking lines
   if (!detail()) return;
-  ctx.strokeStyle = sh([235, 235, 230]); ctx.lineWidth = .8; ctx.beginPath();
-  for (let k = 0; k <= n; k++) { const u = u0 + (u1 - u0) * k / n; ctx.moveTo(uvx(x, u, v0), uvy(y, u, v0)); ctx.lineTo(uvx(x, u, v1), uvy(y, u, v1)); }
-  ctx.stroke();
+  ctx.beginPath();
+  for (let k = 0; k <= n; k++) { const u = u0 + (u1 - u0) * k / n; bar(uvx(x, u, v0), uvy(y, u, v0), uvx(x, u, v1), uvy(y, u, v1), .8); }
+  ctx.fillStyle = sh([235, 235, 230]); ctx.fill();
 }
 function tank(x, y, r, hgt, c) { // round storage tank
   ctx.fillStyle = sh(c, .82); ctx.fillRect(x - r, y - hgt, r * 2, hgt);
@@ -458,32 +462,26 @@ function drawRoad(t, x, y, gx, gy) {
   const N = G.N, i = gy * N + gx, map = G.map;
   const c = [gx < N - 1 && map[i + 1].b === 'road', gx > 0 && map[i - 1].b === 'road', gy < N - 1 && map[i + N].b === 'road', gy > 0 && map[i - N].b === 'road'];
   if (t.water) poly(diamond(x, y + 3, 1.0), sh([90, 70, 55]));
-  poly(diamond(x, y, 1.02), sh(G.filter('roadColor', [78, 80, 88], t, i)));
-  if (G.far) return;
-  // sidewalks along every side without a road, and little corner squares where two roads meet
-  const a = .5 - SW;
-  ctx.beginPath();
-  if (!c[0]) uvRect(x, y, a, -.5, .5, .5); if (!c[1]) uvRect(x, y, -.5, -.5, -a, .5);
-  if (!c[2]) uvRect(x, y, -.5, a, .5, .5); if (!c[3]) uvRect(x, y, -.5, -.5, .5, -a);
-  if (c[0] && c[3]) uvRect(x, y, a, -.5, .5, -a); if (c[0] && c[2]) uvRect(x, y, a, a, .5, .5);
-  if (c[1] && c[2]) uvRect(x, y, -.5, a, -a, .5); if (c[1] && c[3]) uvRect(x, y, -.5, -.5, -a, -a);
-  ctx.fillStyle = t.water ? sh([150, 110, 70]) : sh([190, 188, 180]); ctx.fill();
-  if (detail()) { ctx.strokeStyle = t.water ? sh([110, 80, 50]) : sh([140, 140, 136]); ctx.lineWidth = .7; ctx.stroke(); } // kerb
+  const asphalt = sh(G.filter('roadColor', [78, 80, 88], t, i));
+  if (G.far) { poly(diamond(x, y, 1.02), asphalt); return; }
+  // the tile is sidewalk, with the road on top as one plus-shaped polygon: its arms reach the edge where another road
+  // joins, so sidewalks stay along the other sides and in the corners between two joining roads (2 simple fills)
+  poly(diamond(x, y, 1.02), t.water ? sh([150, 110, 70]) : sh([190, 188, 180]));
+  const a = .5 - SW, e0 = c[0] ? .52 : a, e1 = c[1] ? -.52 : -a, e2 = c[2] ? .52 : a, e3 = c[3] ? -.52 : -a;
+  const P = [-a, e3, a, e3, a, -a, e0, -a, e0, a, a, a, a, e2, -a, e2, -a, a, e1, a, e1, -a, -a, -a];
+  ctx.beginPath(); for (let k = 0; k < 24; k += 2) ctx.lineTo(x + (P[k] - P[k + 1]) * HW, y + (P[k] + P[k + 1]) * HH);
+  ctx.closePath(); ctx.fillStyle = asphalt; ctx.fill();
   const n = c[0] + c[1] + c[2] + c[3], straight = n === 2 && ((c[0] && c[1]) || (c[2] && c[3]));
   if (G.cam.z > .45) {
     if (n >= 3) { // junction: zebra crossings on every arm
-      ctx.beginPath();
+      const Z = ST.zebra;
       for (let k = 0; k < 4; k++) if (c[k]) for (let s = 0; s < 5; s++) {
         const w0 = -a + .05 + s * (2 * a - .1) / 5, w1 = w0 + (2 * a - .1) / 10;
-        if (k === 0) uvRect(x, y, .3, w0, .46, w1); else if (k === 1) uvRect(x, y, -.46, w0, -.3, w1);
-        else if (k === 2) uvRect(x, y, w0, .3, w1, .46); else uvRect(x, y, w0, -.46, w1, -.3);
+        if (k === 0) Z.push(x, y, .3, w0, .46, w1); else if (k === 1) Z.push(x, y, -.46, w0, -.3, w1);
+        else if (k === 2) Z.push(x, y, w0, .3, w1, .46); else Z.push(x, y, w0, -.46, w1, -.3);
       }
-      ctx.fillStyle = sh([238, 238, 232]); ctx.fill();
     } else { // lane markings: dashed middle line
-      const mids = [[HW / 2, HH / 2], [-HW / 2, -HH / 2], [-HW / 2, HH / 2], [HW / 2, -HH / 2]];
-      ctx.strokeStyle = sh([235, 205, 90]); ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath();
-      for (let k = 0; k < 4; k++) if (c[k]) { ctx.moveTo(x, y); ctx.lineTo(x + mids[k][0], y + mids[k][1]); }
-      ctx.stroke(); ctx.setLineDash([]);
+      for (let k = 0; k < 4; k++) if (c[k]) ST.dash.push(x, y, x + (k === 0 || k === 3 ? HW : -HW) / 2, y + (k === 0 || k === 2 ? HH : -HH) / 2);
     }
   }
   const night = G.light.night;
@@ -491,21 +489,37 @@ function drawRoad(t, x, y, gx, gy) {
   if (n >= 3 && !t.water) { // traffic lights on two corners, taking turns
     const go = ((G.time / 4 + (gx * 3 + gy) * .37) % 1) < .5, m = .5 - SW / 2;
     const ax = uvx(x, -m, -m), ay = uvy(y, -m, -m), bx = uvx(x, m, m), by = uvy(y, m, m);
-    ctx.strokeStyle = sh([60, 62, 70]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay - 13); ctx.moveTo(bx, by); ctx.lineTo(bx, by - 13); ctx.stroke();
-    ctx.fillStyle = sh([40, 42, 48]); ctx.beginPath(); ctx.rect(ax - 1.6, ay - 19, 3.2, 7); ctx.rect(bx - 1.6, by - 19, 3.2, 7); ctx.fill();
-    const [gx1, gy1, rx, ry] = go ? [ax, ay, bx, by] : [bx, by, ax, ay]; // one corner green (bottom light), the other red (top)
-    ctx.fillStyle = '#3dff6a'; ctx.beginPath(); ctx.arc(gx1, gy1 - 13.8, 1.1, 0, 7); ctx.fill();
-    ctx.fillStyle = '#ff3b30'; ctx.beginPath(); ctx.arc(rx, ry - 17.2, 1.1, 0, 7); ctx.fill();
+    ST.pole.push(ax, ay, ax, ay - 13, bx, by, bx, by - 13); ST.box.push(ax, ay, bx, by);
+    if (go) ST.green.push(ax, ay - 13.8), ST.red.push(bx, by - 17.2); else ST.green.push(bx, by - 13.8), ST.red.push(ax, ay - 17.2);
   } else if (straight && !t.water) {
     const along = c[0], k = (gx * 7 + gy * 3) % 4, side = (gx + gy) % 2 ? 1 : -1, m = (.5 - SW / 2) * side;
     const lu = along ? 0 : m, lv = along ? m : 0, px = uvx(x, lu, lv), py = uvy(y, lu, lv);
     if (k === 0 || k === 2) { // street lamp leaning over the road
       const ru = along ? 0 : m * .6, rv = along ? m * .6 : 0, hx = uvx(x, ru, rv), hy = uvy(y, ru, rv) - 16;
-      if (night) { ctx.fillStyle = 'rgba(255,220,130,.22)'; ctx.beginPath(); ctx.ellipse(uvx(x, ru, rv), uvy(y, ru, rv), 13, 6.5, 0, 0, 7); ctx.fill(); }
-      ctx.strokeStyle = sh([70, 72, 80]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py - 16); ctx.lineTo(hx, hy); ctx.stroke();
-      ctx.fillStyle = night ? '#fff1b8' : sh([90, 92, 100]); ctx.beginPath(); ctx.ellipse(hx, hy + .6, 2.2, 1.1, 0, 0, 7); ctx.fill();
+      ST.pole.push(px, py, px, py - 16, px, py - 16, hx, hy); ST.head.push(hx, hy + .6, uvx(x, ru, rv), uvy(y, ru, rv));
     } else if (k === 1) tree(px, py, .5, gx * 131 + gy); // street tree
   }
+}
+// street lamps, traffic lights and road markings: collected for a row of tiles, then drawn with a few paint calls
+const ST = { dash: [], zebra: [], pole: [], box: [], head: [], green: [], red: [] };
+function flushStreet() {
+  const night = G.light.night, P = ST.pole, H = ST.head, D = ST.dash, Z = ST.zebra;
+  if (D.length) {
+    ctx.beginPath(); for (let k = 0; k < D.length; k += 4) { ctx.moveTo(D[k], D[k + 1]); ctx.lineTo(D[k + 2], D[k + 3]); }
+    ctx.strokeStyle = sh([235, 205, 90]); ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (Z.length) { ctx.beginPath(); for (let k = 0; k < Z.length; k += 6) uvRect(Z[k], Z[k + 1], Z[k + 2], Z[k + 3], Z[k + 4], Z[k + 5]); ctx.fillStyle = sh([238, 238, 232]); ctx.fill(); }
+  if (!P.length) { D.length = Z.length = 0; return; }
+  if (night && H.length) { ctx.beginPath(); for (let k = 0; k < H.length; k += 4) { ctx.moveTo(H[k + 2] + 13, H[k + 3]); ctx.ellipse(H[k + 2], H[k + 3], 13, 6.5, 0, 0, 7); } ctx.fillStyle = 'rgba(255,220,130,.22)'; ctx.fill(); }
+  // poles, arms and traffic light boxes in one dark fill
+  ctx.beginPath(); for (let k = 0; k < P.length; k += 4) bar(P[k], P[k + 1], P[k + 2], P[k + 3]);
+  for (let k = 0; k < ST.box.length; k += 2) ctx.rect(ST.box[k] - 1.6, ST.box[k + 1] - 19, 3.2, 7);
+  ctx.fillStyle = sh([55, 57, 64]); ctx.fill();
+  if (H.length) { ctx.beginPath(); for (let k = 0; k < H.length; k += 4) ctx.rect(H[k] - 2.2, H[k + 1] - .8, 4.4, 1.6); ctx.fillStyle = night ? '#fff1b8' : sh([110, 112, 120]); ctx.fill(); }
+  for (const [A, col] of [[ST.green, '#3dff6a'], [ST.red, '#ff3b30']]) if (A.length) {
+    ctx.beginPath(); for (let k = 0; k < A.length; k += 2) ctx.rect(A[k] - 1, A[k + 1] - 1, 2, 2); ctx.fillStyle = col; ctx.fill();
+  }
+  for (const k in ST) ST[k].length = 0;
 }
 G.roadLinks = i => { // [+x, -x, +y, -y] neighbours that are road
   const N = G.N, gx = i % N, gy = (i / N) | 0, m = G.map;
@@ -523,39 +537,22 @@ function drawSides(t, x, y, gx, gy) {
   if (hL < t.h) { const d = (t.h - hL) * EL; poly([x - HW, y, x, y + HH, x, y + HH + d, x - HW, y + d], sh(base, .78)); }
 }
 
-// grass tufts: collected for a whole row of tiles, then painted with two fills (far fewer paint calls than per tile)
-const TUFT = []; for (let k = 0; k < 16 * 4; k++) TUFT.push([G.hsh(k, 4, 1) * .8 - .4, G.hsh(k, 4, 2) * .8 - .4]);
-let tuftsD = [], tuftsL = [];
-function addTufts(x, y, gx, gy) {
-  const b = ((gx * 7 + gy * 13) & 15) * 4;
-  for (let k = 0; k < 4; k++) { const [u, v] = TUFT[b + k]; (k & 1 ? tuftsL : tuftsD).push(uvx(x, u, v), uvy(y, u, v)); }
-}
-function flushTufts() {
-  if (!tuftsD.length) return;
-  for (const [arr, col] of [[tuftsD, 'rgba(20,60,10,.2)'], [tuftsL, 'rgba(255,255,190,.13)']]) {
-    ctx.beginPath();
-    for (let k = 0; k < arr.length; k += 2) { const px = arr[k], py = arr[k + 1]; ctx.moveTo(px - 2, py); ctx.lineTo(px - 1, py - 2.5); ctx.lineTo(px, py); ctx.lineTo(px + 1, py - 3); ctx.lineTo(px + 2, py); ctx.closePath(); }
-    ctx.fillStyle = col; ctx.fill();
-  }
-  tuftsD = []; tuftsL = [];
-}
-/// shore: sand (or grey rocks) on open land along the water, and a light shallow band on the water along the land.
-// Like the tufts they are collected for a row of tiles and painted with one fill each.
-const SHORE = [[], [], []]; // sand, rocks, shallow water: [x, y, u0, v0, u1, v1, ...]
-function shore(t, x, y, gx, gy, i, water) {
-  const N = G.N, m = G.map, w = .16, out = SHORE[water ? 2 : G.hsh(gx, gy, 11) < .3 ? 1 : 0];
+// shore: sand (or grey rocks) on open land along the water. Collected for a row of tiles and painted with one fill each.
+const SHORE = [[], []]; // sand, rocks: [x, y, u0, v0, u1, v1, ...]
+function shore(t, x, y, gx, gy, i) {
+  const N = G.N, m = G.map, w = .16, out = SHORE[G.hsh(gx, gy, 11) < .3 ? 1 : 0];
   for (let k = 0; k < 4; k++) {
     const o = k === 0 ? gx < N - 1 && m[i + 1] : k === 1 ? gx > 0 && m[i - 1] : k === 2 ? gy < N - 1 && m[i + N] : gy > 0 && m[i - N];
-    if (!o || !!o.water === water || o.h !== t.h || o.b === 'road') continue;
+    if (!o || !o.water || o.h !== t.h || o.b === 'road') continue;
     if (k === 0) out.push(x, y, .5 - w, -.5, .5, .5); else if (k === 1) out.push(x, y, -.5, -.5, -.5 + w, .5);
     else if (k === 2) out.push(x, y, -.5, .5 - w, .5, .5); else out.push(x, y, -.5, -.5, .5, -.5 + w);
   }
 }
 function flushShore() {
-  for (let s = 0; s < 3; s++) {
+  for (let s = 0; s < 2; s++) {
     const a = SHORE[s]; if (!a.length) continue;
     ctx.beginPath(); for (let k = 0; k < a.length; k += 6) uvRect(a[k], a[k + 1], a[k + 2], a[k + 3], a[k + 4], a[k + 5]);
-    ctx.fillStyle = s === 2 ? 'rgba(190,235,255,.28)' : s === 1 ? sh([150, 146, 138]) : sh(G.filter('sandColor', [226, 210, 160])); ctx.fill();
+    ctx.fillStyle = s === 1 ? sh([150, 146, 138]) : sh(G.filter('sandColor', [226, 210, 160])); ctx.fill();
     a.length = 0;
   }
 }
@@ -564,7 +561,6 @@ function drawGround(t, x, y, gx, gy, i) {
   if (t.water) {
     const m = .9 + .08 * Math.sin(G.time * 1.4 + gx * .7 + gy * .45);
     poly(diamond(x, y, 1.02), sh(G.filter('waterColor', [50, 128, 200], t, i), m));
-    if (!G.far && G.owned[i] && !G.overlay && t.b !== 'road') shore(t, x, y, gx, gy, i, true);
     return;
   }
   const a = G.map[G.anchorOf(i)], def = G.buildings[a.b];
@@ -574,8 +570,7 @@ function drawGround(t, x, y, gx, gy, i) {
   if (def && def.ground) g = def.ground;
   poly(diamond(x, y, 1.02), sh(g, .95 + t.v * .07));
   if (!G.far) {
-    if (!t.b && G.owned[i] && !G.overlay) shore(t, x, y, gx, gy, i, false);
-    if (!t.b && !t.tree && G.owned[i] && !G.overlay && detail()) addTufts(x, y, gx, gy);
+    if (!t.b && G.owned[i] && !G.overlay) shore(t, x, y, gx, gy, i);
   }
   if (G.isZone(t.b) && t.lvl === 0) {
     poly(diamond(x, y, .84), sh(ZONE_TINT[t.b], .9));
@@ -703,7 +698,7 @@ G.draw = dt => {
       if (x < vx0 || x > vx1) continue;
       drawTile(gx, gy);
     }
-    flushShore(); flushTufts(); // ground details of this row
+    flushShore(); flushStreet(); // beaches, road markings, lamps and traffic lights of this row
     const bc = buckets.get(s); if (bc) for (const sp of bc) { try { sp.draw(); } catch (e) { console.error(e); } }
   }
   G.emit('drawWorld', ctx);

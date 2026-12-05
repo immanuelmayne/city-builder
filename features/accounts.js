@@ -41,15 +41,25 @@ const writeList = l => { try { ls().setItem(ACC_KEY, JSON.stringify(l)); return 
 const find = id => list().find(a => a.id === id) || null;
 const allKeys = () => { const s = ls(), out = []; if (!s) return out; for (let i = 0; i < s.length; i++) out.push(s.key(i)); return out; };
 // before accounts: every 'city-builder-...' key belonged to the one player. Hand them to the first account.
+// All or nothing: everything is copied first and the old keys are removed only when every copy worked. If the device is
+// full, the copies are taken back (the old saves stay playable as guest) and it tries again when that account signs in.
 function moveOldSaves(id) {
   const s = ls(); if (!s || s.getItem(MOVED_KEY)) return 0;
-  let n = 0;
-  for (const k of allKeys()) {
-    if (!k || !k.startsWith('city-builder-') || k.startsWith('city-builder-acct') || k.startsWith('city-builder-accounts')) continue;
-    s.setItem(prefix(id) + k, s.getItem(k)); s.removeItem(k); n++;
+  const keys = allKeys().filter(k => k && k.startsWith('city-builder-') && !k.startsWith('city-builder-acct') && !k.startsWith('city-builder-accounts'));
+  const copied = [];
+  try {
+    for (const k of keys) {
+      const to = prefix(id) + k;
+      if (s.getItem(to) !== null) throw new Error('already there'); // never write over the account's own saves
+      s.setItem(to, s.getItem(k)); copied.push(to);
+    }
+    s.setItem(MOVED_KEY, '1');
+  } catch (e) {
+    for (const k of copied) try { s.removeItem(k); } catch (e2) { }
+    return 0;
   }
-  s.setItem(MOVED_KEY, '1');
-  return n;
+  for (const k of keys) s.removeItem(k);
+  return keys.length;
 }
 const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
 const canHash = () => !!(window.crypto && crypto.subtle && window.TextEncoder);
@@ -72,12 +82,20 @@ function nameError(name, skipId) {
 
 // ---------- the account API (also used by tests) ----------
 let tries = 0, lockUntil = 0;
+const LOCKED = () => `⏳ Too many tries. Wait ${A.locked()} seconds.`;
 const A = G.accounts = {
   AVATARS, COLOURS, list, find, canHash, nameError,
   async checkCode(acct, code) {
     if (!acct || !acct.hash) return true;
     if (!codeOk(code) || !canHash()) return false;
     return (await hashCode(acct.salt, code)) === acct.hash;
+  },
+  // checkCode that counts wrong guesses: 5 wrong -> wait 30 seconds (every place that asks for a code uses this)
+  async tryCode(acct, code) {
+    if (!acct || !acct.hash) return true;
+    if (Date.now() < lockUntil) return false;
+    if (!(await A.checkCode(acct, code))) { if (++tries >= 5) { tries = 0; lockUntil = Date.now() + 30000; } return false; }
+    tries = 0; return true;
   },
   // -> { acct } or { error }
   async create({ name, avatar, color, code } = {}) {
@@ -88,19 +106,15 @@ const A = G.accounts = {
     const a = { id: newId(), name, avatar: AVATARS.includes(avatar) ? avatar : AVATARS[0], color: COLOURS.includes(color) ? color : COLOURS[0],
       salt: newSalt(), hash: null, t: Date.now() };
     if (code) a.hash = await hashCode(a.salt, code);
-    const first = !list().length;
     if (!writeList([...list(), a])) return { error: '💾 There is no room to save on this device' };
+    const first = list()[0].id === a.id;
     if (first) a.moved = moveOldSaves(a.id);
     return { acct: a };
   },
   // -> true when signed in (wrong code -> false)
   async signIn(id, code) {
     const a = find(id); if (!a) return false;
-    if (a.hash) {
-      if (Date.now() < lockUntil) return false;
-      if (!(await A.checkCode(a, code))) { if (++tries >= 5) { tries = 0; lockUntil = Date.now() + 30000; } return false; }
-      tries = 0;
-    }
+    if (!(await A.tryCode(a, code))) return false;
     setAcct(a); return true;
   },
   locked: () => Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000)),
@@ -113,7 +127,7 @@ const A = G.accounts = {
   // changes: { name, avatar, color, code } - code undefined = keep, null/'' = remove, '1234' = new. Needs the old code.
   async update(id, changes, oldCode) {
     const a = find(id); if (!a) return { error: '😕 That account is gone' };
-    if (!(await A.checkCode(a, oldCode))) return { error: '❌ Wrong secret code' };
+    if (!(await A.tryCode(a, oldCode))) return { error: A.locked() ? LOCKED() : '❌ Wrong secret code' };
     const n = Object.assign({}, a);
     if (changes.name !== undefined) {
       n.name = String(changes.name).trim().slice(0, NAME_MAX);
@@ -128,14 +142,14 @@ const A = G.accounts = {
       n.salt = newSalt(); n.hash = await hashCode(n.salt, changes.code);
     }
     n.e = Date.now(); // last edited: when an account is moved between devices, the newer copy wins
-    writeList(list().map(x => x.id === id ? n : x));
+    if (!writeList(list().map(x => x.id === id ? n : x))) return { error: '💾 There is no room to save on this device' };
     if (G.acct && G.acct.id === id) { G.acct = n; G.emit('accountChanged', n); }
     return { acct: n };
   },
   // deletes the account and only that account's cities and settings
   async remove(id, oldCode) {
     const a = find(id); if (!a) return { error: '😕 That account is gone' };
-    if (!(await A.checkCode(a, oldCode))) return { error: '❌ Wrong secret code' };
+    if (!(await A.tryCode(a, oldCode))) return { error: A.locked() ? LOCKED() : '❌ Wrong secret code' };
     if (G.acct && G.acct.id === id) { G.playing = false; G.cityId = null; setAcct(null); }
     const s = ls();
     for (const k of allKeys()) if (k && k.startsWith(prefix(id))) s.removeItem(k);
@@ -157,8 +171,7 @@ const A = G.accounts = {
   // -> { data, acct } or { error }. data = packed text for '#acct=' links and .citybuilder files. Needs the code.
   async pack(id, code) {
     const a = find(id); if (!a) return { error: '😕 That account is gone' };
-    if (a.hash && Date.now() < lockUntil) return { error: `⏳ Too many tries. Wait ${A.locked()} seconds.` };
-    if (!(await A.checkCode(a, code))) { if (a.hash && ++tries >= 5) { tries = 0; lockUntil = Date.now() + 30000; } return { error: '❌ Wrong secret code' }; }
+    if (!(await A.tryCode(a, code))) return { error: A.locked() ? LOCKED() : '❌ Wrong secret code' };
     if (!G.share || !G.share.encode) return { error: '😕 Moving accounts doesn\'t work on this page' };
     if (G.acct && G.acct.id === id && G.playing && !G.viewOnly) G.save(); // take the newest copy of the city being played
     const keys = {}, p = prefix(id), s = ls();
@@ -178,14 +191,10 @@ const A = G.accounts = {
   // -> { acct, merged, renamed } or { error }. Never touches other accounts' data.
   async addMoved(m, code) {
     try { m = checkMove(m); } catch (e) { return { error: BROKEN }; }
-    const inc = m.acct;
-    if (inc.hash) {
-      if (Date.now() < lockUntil) return { error: `⏳ Too many tries. Wait ${A.locked()} seconds.` };
-      if (!(await A.checkCode(inc, code))) { if (++tries >= 5) { tries = 0; lockUntil = Date.now() + 30000; } return { error: '❌ That\'s not the code. Try again!' }; }
-      tries = 0;
-    }
+    const inc = m.acct, old = find(inc.id);
+    // an account already on this device is checked with ITS code, not the one in the file (a file could leave the code out)
+    if (!(await A.tryCode(old && old.hash ? old : inc, code))) return { error: A.locked() ? LOCKED() : '❌ That\'s not the code. Try again!' };
     const s = ls(); if (!s) return { error: '💾 There is no room to save on this device' };
-    const old = find(inc.id);
     let rec, renamed = false;
     const written = [];
     try {
@@ -283,6 +292,8 @@ function mergeKeys(id, keys, written) {
   for (const [k, v] of Object.entries(keys)) if (!handled.has(k) && s.getItem(p + k) == null) set(k, v);
 }
 function setAcct(a) {
+  // old saves that could not move to the first account yet (device was full): try again while it has none of its own
+  if (a && list()[0] && list()[0].id === a.id && !allKeys().some(k => k && k.startsWith(prefix(a.id)))) moveOldSaves(a.id);
   G.acct = a || null; picked = true;
   useKeys();
   G.emit('account', G.acct);
@@ -542,7 +553,7 @@ async function onClick(e) {
     if (!a) { showPick(); return; }
     if (A.locked()) { setErr(`⏳ Too many tries. Wait ${A.locked()} seconds.`); return; }
     if (c.why === 'signin') { if (!(await finishSignIn(a.id, code))) wrong(); return; }
-    if (!(await A.checkCode(a, code))) { wrong(); return; }
+    if (!(await A.tryCode(a, code))) { wrong(); return; }
     if (c.why === 'move') { await moveAccount(a, code); return; }
     ui.oldCode = code;
     if (c.why === 'edit') showForm(a); else askDelete(a);

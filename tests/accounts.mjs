@@ -248,6 +248,56 @@ ok(r.error === '😕 That account link is broken', 'bad data -> broken message')
 ok(src.errors.length === 0 && dst.errors.length === 0 && src2.errors.length === 0, 'no errors on either device' +
   [...src.errors, ...dst.errors, ...src2.errors].join('\n'));
 
+// ---------- a crafted file can't change an account that is already here without its code ----------
+{
+  const here = DA.find(mia.id), hashBefore = here.hash;
+  const craft = { k: 'city-builder-account', v: 1, keys: {},
+    acct: { id: mia.id, name: here.name, avatar: here.avatar, color: here.color, salt: '1'.repeat(32), hash: null, t: 1, e: Date.now() + 1e9 } };
+  r = await DA.addMoved(await DA.readMove(await enc(craft)), '');
+  ok(r.error && DA.find(mia.id).hash === hashBefore, 'a file with no code cannot take over an account that has one');
+  r = await DA.addMoved(await DA.readMove(await enc(craft)), '2580');
+  ok(r.acct && r.merged, "with the account's own code the file can be added");
+  DA.signOut();
+}
+
+// ---------- wrong codes on edit / delete count toward the 30-second wait; failed saves are reported ----------
+{
+  const L = boot(); web(L.window); L.flush();
+  const LA = L.G.accounts;
+  const kim = (await LA.create({ name: 'Kim', code: '1357' })).acct;
+  for (let k = 0; k < 3; k++) await LA.update(kim.id, { name: 'Kimmy' }, '0000');
+  for (let k = 0; k < 2; k++) await LA.remove(kim.id, '0000');
+  ok(LA.locked() > 0, 'five wrong codes on edit/delete -> wait');
+  r = await LA.update(kim.id, { name: 'Kimmy' }, '1357');
+  ok(r.error && /Wait/.test(r.error) && LA.find(kim.id).name === 'Kim', 'even the right code waits while locked');
+  const jo = (await LA.create({ name: 'Jo' })).acct, lsx = L.window.localStorage, set = lsx.setItem;
+  lsx.setItem = (k, v) => { if (k === 'city-builder-accounts') throw new Error('QuotaExceededError'); return set(k, v); };
+  r = await LA.update(jo.id, { name: 'Joanna' });
+  lsx.setItem = set;
+  ok(r.error && LA.find(jo.id).name === 'Jo', 'an edit that could not be saved says so');
+  ok(L.errors.length === 0, 'no errors (lockout device)');
+}
+
+// ---------- moving old saves into the first account survives a full device ----------
+{
+  const F = boot(); F.flush();
+  F.G.newCity({ name: 'Fulltown', seed: 4, size: 32 }); F.flush(); F.G.save();
+  F.G.playing = false; F.G.cityId = null;
+  const oldKeys = [...F.store.keys()].filter(k => k.startsWith('city-builder-') && !k.startsWith('city-builder-acc')).sort();
+  const lsx = F.window.localStorage, set = lsx.setItem;
+  let room = 1; // only one more key fits
+  lsx.setItem = (k, v) => { if (k.startsWith('city-builder-acct-') && room-- <= 0) throw new Error('QuotaExceededError'); return set(k, v); };
+  const fa = (await F.G.accounts.create({ name: 'Fay' })).acct;
+  ok(!fa.moved && oldKeys.every(k => F.store.has(k)) && ![...F.store.keys()].some(k => k.startsWith('city-builder-acct-')),
+    'device full: nothing half-moved, old saves stay as they were');
+  F.G.accounts.signInGuest();
+  ok(F.G.cities().some(c => c.name === 'Fulltown'), 'guest can still open the old city');
+  lsx.setItem = set;
+  ok(await F.G.accounts.signIn(fa.id), 'first account signs in');
+  ok(F.G.cities().some(c => c.name === 'Fulltown') && !oldKeys.some(k => F.store.has(k)), 'with room again the old saves move on sign-in');
+  ok(F.errors.length === 0, 'no errors (full device)');
+}
+
 ok(errors.length === 0, 'no errors' + (errors.length ? ': ' + errors.join('\n') : ''));
 console.log(fails ? `\n${fails} FAILED` : '\nall accounts tests passed');
 process.exit(fails ? 1 : 0);

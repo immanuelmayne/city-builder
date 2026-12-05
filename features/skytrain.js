@@ -104,7 +104,8 @@ function bldPx(i) {
 // absolute deck height (2D pixels, terrain included) of every sky tile: the base height, up over what stands below, then smoothed into ramps
 function computeHeights(tiles, sky) {
   const N = G.N, H = net.H = new Float32Array(N * N), q = [];
-  for (const i of tiles) { H[i] = G.map[i].h * G.EL + Math.max(SKY, bldPx(i) + CLEAR); q.push(i); }
+  net.px = tiles.map(bldPx); // what stood below when the heights were worked out (see 'recompute': towers grow with land value)
+  tiles.forEach((i, k) => { H[i] = G.map[i].h * G.EL + Math.max(SKY, net.px[k] + CLEAR); q.push(i); });
   for (let k = 0; k < q.length; k++) { // ramp up before a tower and down after it: no neighbour is more than SLOPE lower
     const i = q[k];
     for (const j of nbrs4(i)) if (sky[j] && H[j] < H[i] - SLOPE) { H[j] = H[i] - SLOPE; q.push(j); }
@@ -173,7 +174,7 @@ function rebuild() {
   const old = new Map(trains.map(t => [t.key, t]));
   trains = paths.map((path, k) => {
     const key = path.join(','), o = old.get(key);
-    return o || { key, path, s: 0, dir: 1, wait: 1 + k * .8, train: true, riders: 0 };
+    return o || { key, path, s: Math.min(path.length - 1, CAR_GAP * (CARS - 1)), dir: 1, wait: 1 + k * .8, train: true, riders: 0 }; // all 3 cars on the track
   });
 }
 const ensure = () => { if (net.dirty && G.map.length) rebuild(); };
@@ -216,6 +217,12 @@ G.on('frame', dt => {
   };
   for (const t of trains) {
     if (t.wait > 0) { t.wait -= dt * mult; continue; }
+    if (t.turn) { // leaving a station: the last car leads now, so all 3 cars stayed on the track during the stop
+      t.turn = false;
+      const tail = t.s - t.dir * CAR_GAP * (CARS - 1);
+      if (tail >= 0 && tail <= t.path.length - 1) t.s = tail;
+      t.dir = -t.dir;
+    }
     const step = t.dir * dt * 3.4 * mult;
     if (inWay(t, t.s + step)) { // wait; if it never clears, back out the way it came
       t.block = (t.block || 0) + dt * mult;
@@ -226,8 +233,8 @@ G.on('frame', dt => {
       continue;
     }
     t.block = 0; t.s += step;
-    if (t.s >= t.path.length - 1) { t.s = t.path.length - 1; t.dir = -1; t.wait = 2; t.riders = (t.riders || 0) + 1; }
-    else if (t.s <= 0) { t.s = 0; t.dir = 1; t.wait = 2; t.riders = (t.riders || 0) + 1; }
+    if (t.s >= t.path.length - 1 && t.dir > 0) { t.s = t.path.length - 1; t.turn = true; t.wait = 2; t.riders = (t.riders || 0) + 1; }
+    else if (t.s <= 0 && t.dir < 0) { t.s = 0; t.turn = true; t.wait = 2; t.riders = (t.riders || 0) + 1; }
   }
 });
 
@@ -241,6 +248,8 @@ G.on('landValue', des => {
   for (const s of net.connected) { const [x, y] = G.xy(s); G.spread(des, x, y, 4, .05); }
 });
 G.on('recompute', S => {
+  // a big shop tower grows with land value (taxes, rules) without any building event: lift the track when it does
+  if (!net.dirty && net.tiles && net.px && net.tiles.some((i, k) => bldPx(i) !== net.px[k])) net.dirty = true;
   ensure();
   if (!net.connected.size) { net.riders = 0; return; }
   S.happy += Math.min(4, net.connected.size * .7);

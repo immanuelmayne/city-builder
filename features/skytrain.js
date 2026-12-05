@@ -10,7 +10,9 @@
 (() => {
 'use strict';
 const HW = G.HW, HH = G.HH;
-const SKY = 40;                 // deck height above the ground, in 2D pixels (about 2-3 storeys)
+const SKY = 40;                 // lowest deck height above the ground, in 2D pixels (about 2-3 storeys)
+const CLEAR = 9;                // the deck passes this far above the tallest roof, mast or chimney under it
+const SLOPE = 12;               // the deck climbs or drops at most this many pixels per tile (a gentle ramp)
 const TRACK_COST = 40, STATION_COST = 1500;
 const CAR_GAP = .62, TRAIN_ROOM = .75, CARS = 3;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -19,7 +21,7 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 G.sky = new Uint8Array(0);
 const layer = () => { if (G.sky.length !== G.N * G.N) G.sky = new Uint8Array(G.N * G.N); return G.sky; };
 const skyAt = i => i >= 0 && i < G.sky.length ? G.sky[i] : 0;
-const net = { tiles: [], stations: [], connected: new Set(), pillars: new Set(), routes: 0, riders: 0, dirty: true };
+const net = { tiles: [], stations: [], connected: new Set(), pillars: new Set(), routes: 0, riders: 0, dirty: true, H: new Float32Array(0), sig: 0 };
 G.skytrain = net;
 let trains = [];
 function changed() { net.dirty = true; if (G.view3d && G.view3d.invalidate) G.view3d.invalidate(); }
@@ -80,6 +82,38 @@ G.on('canPlace', (r, i, toolId) => {
   };
 }
 
+// ---------- how high must the track be? ----------
+// the height of what stands on a tile, in 2D pixels (the sizes js/render.js and features/view3d.js draw, roofs and masts included)
+const OTHER = { fire: 30, school: 28, hospital: 34, busstop: 14, subway: 12, trainstation: 34, university: 68, rubble: 5,
+  statue: 50, ferris: 62, museum: 42, stadium: 42, airport: 40, spacetower: 162 };
+function bldPx(i) {
+  const t = G.map[i]; if (!t) return 0;
+  const ai = t.b === 'part' ? G.anchorOf(i) : i, a = G.map[ai], b = a.b;
+  if (!b || b === 'road' || b === 'rail' || b === 'part') return 0;
+  if (G.isZone(b)) {
+    const L = a.lvl; if (!L) return 0;
+    if (G.isMansion && G.isMansion(a)) return 30;
+    if (G.isTech && G.isTech(a)) return (L >= 3 ? 44 : 22) + 6;
+    if (b === 'R') return L === 1 ? 24 : L === 2 ? 36 : 68;
+    if (b === 'C') return L === 1 ? 24 : L === 2 ? 46 : 52 + (((G.des ? G.des[ai] || 0 : .5) * 30 + 10) | 0) + 32;
+    return L === 1 ? 19 : L === 2 ? 36 : 44;
+  }
+  if (b === 'park') return 0;
+  return OTHER[b] || (G.buildings && G.buildings[b] ? 30 : 0);
+}
+// absolute deck height (2D pixels, terrain included) of every sky tile: the base height, up over what stands below, then smoothed into ramps
+function computeHeights(tiles, sky) {
+  const N = G.N, H = net.H = new Float32Array(N * N), q = [];
+  for (const i of tiles) { H[i] = G.map[i].h * G.EL + Math.max(SKY, bldPx(i) + CLEAR); q.push(i); }
+  for (let k = 0; k < q.length; k++) { // ramp up before a tower and down after it: no neighbour is more than SLOPE lower
+    const i = q[k];
+    for (const j of nbrs4(i)) if (sky[j] && H[j] < H[i] - SLOPE) { H[j] = H[i] - SLOPE; q.push(j); }
+  }
+}
+// absolute height of the deck on a tile, in 2D pixels (a tile with no track: the base height)
+const deckAt = i => (G.sky[i] && net.H[i]) || G.map[i].h * G.EL + SKY;
+net.deckAt = deckAt;
+
 // ---------- the network ----------
 function nbrs4(i) {
   const N = G.N, x = i % N, y = (i / N) | 0, out = [];
@@ -108,6 +142,9 @@ function rebuild() {
   const sky = layer(), N = G.N, tiles = [], stations = [];
   for (let i = 0; i < sky.length; i++) if (sky[i]) { tiles.push(i); if (sky[i] === 2) stations.push(i); }
   net.tiles = tiles; net.stations = stations;
+  computeHeights(tiles, sky);
+  let sg = tiles.length; for (const i of tiles) sg = (Math.imul(sg, 31) + (net.H[i] | 0) + i) | 0;
+  if (sg !== net.sig) { net.sig = sg; if (G.view3d && G.view3d.invalidate) G.view3d.invalidate(); } // the track went up or down: rebuild the 3D mesh
   // pillars: every other tile (and every station and track end) where there is room on the ground
   const pil = new Set();
   for (const i of tiles) {
@@ -153,8 +190,8 @@ function posAlong(path, s) {
   const f = L < 2 ? 0 : s - k, a = path[k], b = path[Math.min(L - 1, k + 1)];
   const ax = a % N, ay = (a / N) | 0, bx = b % N, by = (b / N) | 0;
   let dx = bx - ax, dy = by - ay; if (!dx && !dy) dx = 1;
-  const ha = G.map[a].h, hb = G.map[b].h;
-  return { gx: ax + (bx - ax) * f, gy: ay + (by - ay) * f, h: ha + (hb - ha) * f + SKY / G.EL, dx, dy };
+  const ha = deckAt(a) / G.EL, hb = deckAt(b) / G.EL, ga = G.map[a].h, gb = G.map[b].h; // elevation steps; the train follows the sloped deck
+  return { gx: ax + (bx - ax) * f, gy: ay + (by - ay) * f, h: ha + (hb - ha) * f, gh: ga + (gb - ga) * f, dx, dy, pitch: (hb - ha) * G.EL };
 }
 const cars = (t, s) => { const out = []; for (let w = 0; w < CARS; w++) out.push(posAlong(t.path, s - t.dir * w * CAR_GAP)); return out; };
 net.cars = t => cars(t, t.s);
@@ -255,18 +292,18 @@ G.on('drawTileAfter', (t, x, y, gx, gy, i) => {
 const CONCRETE = [214, 214, 218], DECK = [236, 238, 242], STRIPE = [60, 130, 220];
 function drawSky(i) {
   const { ctx, sh, poly, box } = G.gfx, N = G.N, gx = i % N, gy = (i / N) | 0, t = G.map[i], st = G.sky[i] === 2;
-  const gz = t.h * G.EL, zc = gz + SKY, ox = (gx - gy) * HW, oy = (gx + gy) * HH;
+  const gz = t.h * G.EL, zc = deckAt(i), ox = (gx - gy) * HW, oy = (gx + gy) * HH;
   const P = (u, v, z) => [ox + (u - v) * HW, oy + (u + v) * HH - z];
   const Q = (u, v, z) => P(u, v, z); // (for readability below)
   const TH = 4;
   if (net.pillars.has(i)) { // a concrete pillar with a little cap
     const [px, py] = P(0, 0, gz);
-    box(px, py, .08, SKY - TH - 2, CONCRETE);
-    box(px, py - (SKY - TH - 3), .16, 2, [196, 196, 202]);
+    box(px, py, .08, zc - gz - TH - 2, CONCRETE);
+    box(px, py - (zc - gz - TH - 3), .16, 2, [196, 196, 202]);
   }
   const W = st ? .44 : .24, L = links(i);
   const seg = (dx, dy) => { // deck from the middle of the tile to the edge, sloping to meet the neighbour's height
-    const j = G.idx(gx + dx, gy + dy), ze = (zc + G.map[j].h * G.EL + SKY) / 2, ex = -dy * W, ey = dx * W;
+    const j = G.idx(gx + dx, gy + dy), ze = (zc + deckAt(j)) / 2, ex = -dy * W, ey = dx * W;
     const A = [ex, ey, zc], Bq = [-ex, -ey, zc], Cq = [dx * .5 - ex, dy * .5 - ey, ze], D = [dx * .5 + ex, dy * .5 + ey, ze];
     const [s0, s1] = dx - dy > 0 ? [A, D] : [Bq, Cq]; // the side you can see
     poly([...Q(...s0), ...Q(...s1), ...Q(s1[0], s1[1], s1[2] - TH), ...Q(s0[0], s0[1], s0[2] - TH)], sh(CONCRETE, .78));
@@ -322,7 +359,7 @@ G.on('sprites', list => {
     list.push({ gx: q.gx + .2, gy: q.gy + .2, draw: () => {
       const gi = G.idx(Math.round(q.gx), Math.round(q.gy));
       if (pillarRoom(gi)) { // a soft shadow on the ground
-        const { ctx } = G.gfx, gz = (q.h - SKY / G.EL) * G.EL, sx = (q.gx - q.gy) * HW + 6, sy = (q.gx + q.gy) * HH - gz + 2;
+        const { ctx } = G.gfx, gz = q.gh * G.EL, sx = (q.gx - q.gy) * HW + 6, sy = (q.gx + q.gy) * HH - gz + 2;
         ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.beginPath(); ctx.ellipse(sx, sy, 10, 5, 0, 0, 7); ctx.fill();
       }
       G.drawVehicle(q.gx, q.gy, q.h, dx, dy, .29, .13, w === 0 ? 8.5 : 7.5, body, [60, 130, 220]);
@@ -333,16 +370,19 @@ G.on('sprites', list => {
 // ---------- 3D: guideway, pillars, stations and trains (features/view3d.js) ----------
 G.on('mesh3d', (P, kind) => {
   ensure();
-  const N = G.N, PX = P.PX, base = i => G.map[i].h * G.EL * PX, up = SKY * PX, C3 = P.C;
+  const N = G.N, PX = P.PX, base = i => G.map[i].h * G.EL * PX, top = i => deckAt(i) * PX, C3 = P.C;
   if (kind === 'static') {
     for (const i of net.tiles) {
-      const gx = i % N, gz = (i / N) | 0, x = gx + .5, z = gz + .5, g = base(i), y = g + up, st = G.sky[i] === 2, L = links(i);
+      const gx = i % N, gz = (i / N) | 0, x = gx + .5, z = gz + .5, g = base(i), y = top(i), up = y - g, st = G.sky[i] === 2, L = links(i);
       const W = st ? .9 : .46, T = .08;
       P.box(x, z, W, W, y - T, T, DECK);
       for (const [dx, dz] of L) { // deck towards each neighbour, and its rails
-        const ye = (y + base(G.idx(gx + dx, gz + dz)) + up) / 2, yy = Math.min(y, ye);
-        if (dx) { P.box(x + dx * .25, z, .5, .46, yy - T, T, DECK); for (const o of [-.1, .1]) P.box(x + dx * .25, z + o, .5, .03, yy, .02, STRIPE); }
-        else { P.box(x, z + dz * .25, .46, .5, yy - T, T, DECK); for (const o of [-.1, .1]) P.box(x + o, z + dz * .25, .03, .5, yy, .02, STRIPE); }
+        const ye = (y + top(G.idx(gx + dx, gz + dz))) / 2, K = 3; // the half-deck slopes: a few short slices, each at its own height
+        for (let k = 0; k < K; k++) {
+          const yy = y + (ye - y) * (k + .5) / K, c = (k + .5) / (2 * K), l = .5 / K + .01;
+          if (dx) { P.box(x + dx * c, z, l, .46, yy - T, T, DECK); for (const o of [-.1, .1]) P.box(x + dx * c, z + o, l, .03, yy, .02, STRIPE); }
+          else { P.box(x, z + dz * c, .46, l, yy - T, T, DECK); for (const o of [-.1, .1]) P.box(x + o, z + dz * c, .03, l, yy, .02, STRIPE); }
+        }
       }
       if (net.pillars.has(i)) { P.box(x, z, .14, .14, g, up - T, CONCRETE); P.box(x, z, .3, .3, y - T - .05, .05, [196, 196, 202]); }
       if (st) { // canopy on posts, and stairs down to the ground

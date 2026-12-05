@@ -292,7 +292,8 @@ const L2 = {
   volcano: { name: 'Volcano Park', icon: '🌋', size: 3, cost: 55000, ms: 6, tour: 2000, happy: 5, r: 14, boost: .12, draw: drawVolcano, ground: [105, 150, 80],
     tip: 'A friendly volcano that puffs smoke and glows with lava. (It never hurts anybody!)' },
 };
-for (const [type, L] of Object.entries(L2)) G.addLandmark(type, L);
+const MAPCOL = { clocktower: [190, 140, 100], lighthouse: [235, 90, 90], cinema: [160, 40, 70], gianttree: [60, 160, 70], observatory: [90, 110, 190], castle: [150, 150, 160], zoo: [230, 180, 60], aquarium: [60, 190, 230], pyramid: [230, 200, 110], waterpark: [70, 160, 255], coaster: [235, 60, 90], volcano: [230, 90, 30] };
+for (const [type, L] of Object.entries(L2)) { L.map = MAPCOL[type]; G.addLandmark(type, L); }
 
 // ---------- rooms you can walk into (3D) ----------
 // each borrows a room kind from features/interiors.js; the ones without animals get a prop with something to do

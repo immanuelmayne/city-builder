@@ -447,7 +447,7 @@ function addLandmark(type, L) {
   if (!G.LANDMARK_TYPES.includes(type)) G.LANDMARK_TYPES.push(type);
   G.registerBuilding(type, {
     name: L.name, icon: L.icon, size: L.size, cost: L.cost, upkeep: 0, power: 30, water: 10, burnable: false,
-    ground: L.ground, draw: L.draw, desc: L.tip,
+    ground: L.ground, draw: L.draw, desc: L.tip, mapColor: L.map, // (mapColor: the colour on the map, features/map.js)
     tool: { cat: 'landmark', tip: `${L.tip} One per city. +$${G.fmt(L.tour)}/month from tourists. Needs power.`,
       unlock: () => G.msIdx >= L.ms, lockedReason: msName(L.ms) },
   });

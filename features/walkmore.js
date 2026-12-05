@@ -333,6 +333,7 @@ function buildUI() {
   const st = document.createElement('style');
   st.textContent = `#v3bus { position: fixed; right: calc(152px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); min-width: 72px; height: 72px;
     border-radius: 36px; font-size: 13px; line-height: 1.1; font-weight: 700; padding: 0 10px; background: rgba(18,24,38,.7); border: 2px solid rgba(80,170,255,.9); z-index: 3; touch-action: none; }
+    @media (max-width: 600px) { #v3bus { right: calc(96px + env(safe-area-inset-right, 0px)); bottom: calc(298px + env(safe-area-inset-bottom, 0px)); } }
     #v3bus b { display: block; font-size: 26px; } #v3bus[hidden] { display: none; } #v3bus:active { background: rgba(80,170,255,.9); }
     #v3busmsg { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 3; padding: 6px 16px; font-size: 16px; font-weight: 700;
       white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

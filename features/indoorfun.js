@@ -225,15 +225,14 @@ function standUp() {
 // one frame while inside: returns true when you are sitting (then normal walking is skipped)
 function step(dt) {
   const w = W(), rm = room(); if (!w || !rm) { pose = null; return false; }
-  const f = decorate(rm).fun, k = G.keys || new Set();
+  decorate(rm); const k = G.keys || new Set();
   const moving = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown'].some(c => k.has(c)) || Math.abs(w.jx || 0) + Math.abs(w.jy || 0) > .3 || w.vy > 0;
   if (pose && moving && since(pose.at) > .25) { standUp(); w.vy = 0; w.hop = 0; }
-  const shake = since(f.roar) < 1.2 ? Math.sin(G.time * 70) * .004 : 0;
   if (!pose) return false;
   if (k.has('q') || k.has('arrowleft')) w.yaw += dt * 1.8; if (k.has('arrowright')) w.yaw -= dt * 1.8;
   if (pose.spin && since(pose.at) < pose.spin) w.yaw = pose.yaw + (1 - Math.cos(since(pose.at) / pose.spin * Math.PI)) * Math.PI * 2;
   w.x = pose.x; w.z = pose.z;
-  w.y += (pose.y + shake - w.y) * Math.min(1, dt * 8);
+  w.y += (pose.y - w.y) * Math.min(1, dt * 8);
   return true;
 }
 

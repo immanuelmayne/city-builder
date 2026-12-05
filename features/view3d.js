@@ -19,6 +19,9 @@ const PITCH = V.PITCH = 1.4; // you can look up and down about 80 degrees
 // vertex: position(3) normal(3) colour(3) uv(3: u, v, kind 0 plain / 1 windows / 2 water / 3 grass / 4 lamp, glows at night / 5 lamp light on the road)
 const mk = () => ({ buf: new Float32Array(1 << 16), n: 0 });
 let B = mk();
+// scratch buffers that are reused every frame / every chunk (making new big arrays all the time makes the game stutter)
+const reuse = s => { s.n = 0; return s; };
+const dynB = mk(), prevB = mk(), chunkB = mk(), shB = mk();
 function ensure(k) { if (B.n + k > B.buf.length) { const b = new Float32Array(Math.max(B.buf.length * 2, B.n + k)); b.set(B.buf.subarray(0, B.n)); B.buf = b; } }
 function v(x, y, z, nx, ny, nz, c, u, w, k) { const b = B.buf; let n = B.n; b[n++] = x; b[n++] = y; b[n++] = z; b[n++] = nx; b[n++] = ny; b[n++] = nz; b[n++] = c[0]; b[n++] = c[1]; b[n++] = c[2]; b[n++] = u; b[n++] = w; b[n++] = k; B.n = n; }
 const C = (c, m = 1) => [Math.min(1, c[0] / 255 * m), Math.min(1, c[1] / 255 * m), Math.min(1, c[2] / 255 * m)];
@@ -414,7 +417,7 @@ function risingParts() {
     const [i, gx, gz, x, z, y] = r, t = G.map[i], t0 = rising.get(i);
     if (t0 === undefined || !t.b || t.b === 'part' || t.b === 'road' || t.b === 'rail') continue;
     let p = (G.time - t0) / RISE;
-    if (p >= 1) { p = 1; rising.delete(i); staticBuilt = false; }
+    if (p >= 1) { p = 1; rising.delete(i); dirtyTile(i); } // done: its chunk draws it for good
     const e = 1 - Math.pow(1 - G.clamp(p * 1.1, 0, 1), 2), start = B.n;
     const top = drawBuilding(t, i, gx, gz, x, z, y), buf = B.buf;
     for (let k = start; k < B.n; k += 12) buf[k + 1] = y + (buf[k + 1] - y) * Math.max(.02, e);
@@ -433,57 +436,63 @@ function risingParts() {
     box(hook, mz, .06, .06, now + .02, .04, [120, 120, 130]);
   }
 }
+// everything on one tile: ground, cliffs, trees, roads and buildings. L collects ferris wheels (wl), rising buildings (rl),
+// power stations for steam (tw) and building shadows (SH); tree shadows go into treeShadows when it is a list.
+function tileMesh(gx, gz, o, cliff, L) {
+  const N = G.N, map = G.map;
+  const i = gz * N + gx, t = map[i], y = groundY(i), x0 = gx, z0 = gz, x = gx + .5, z = gz + .5;
+  hTop[i] = Math.max(hTop[i], y);
+  // ground colour
+  let g;
+  if (t.water) g = G.filter('waterColor', [50, 128, 200], t, i);
+  else {
+    const a = map[G.anchorOf(i)], def = G.buildings[a.b];
+    g = G.filter('groundColor', [98 + t.v * 12, 166 + t.v * 10, 76], t, i);
+    if (G.isZone(t.b) && t.lvl && t.b !== 'R') g = [168, 168, 160];
+    if (def && def.ground) g = def.ground;
+    g = g.map(c => c * (.95 + t.v * .07));
+  }
+  if (o) { const oc = parseRGBA(o.color(i)); if (oc) g = g.map((c, k) => c * (1 - oc[3]) + oc[k] * oc[3]); }
+  if (!G.owned[i]) g = g.map(c => c * .55);
+  flat(x0, z0, x0 + 1, z0 + 1, y, C(g), t.water ? 2 : !t.b || t.b === 'R' || t.b === 'park' ? 3 : 0); // 3 = grass texture
+  if (!t.water && !t.b && !o && G.owned[i]) sand(i, gx, gz, x0, z0, y);
+  if (t.water && t.b !== 'road') foam(i, gx, gz, x0, z0, y);
+  // cliffs down to lower neighbours, and the sides of the map
+  const nb = [[1, 0, x0 + 1, z0, x0 + 1, z0 + 1], [-1, 0, x0, z0 + 1, x0, z0], [0, 1, x0 + 1, z0 + 1, x0, z0 + 1], [0, -1, x0, z0, x0 + 1, z0]];
+  for (const [dx, dz, ax, az, bx, bz] of nb) {
+    const nx = gx + dx, nz = gz + dz, edge = nx < 0 || nz < 0 || nx >= N || nz >= N;
+    const ny = edge ? -.7 : groundY(nz * N + nx);
+    if (ny < y - .001) wall(ax, az, bx, bz, ny, y, dx, dz, C(edge ? [130, 94, 60] : cliff, edge ? .8 : 1));
+  }
+  if (!t.b && t.tree) {
+    const wet = (gx < N - 1 && map[i + 1].water) || (gx > 0 && map[i - 1].water) || (gz < N - 1 && map[i + N].water) || (gz > 0 && map[i - N].water), s2 = gx * 131 + gz;
+    const kind = k => wet && G.hsh(s2, k, 61) < .6 ? 2 : t.h >= 2 && G.hsh(s2, k, 62) < .65 ? 1 : undefined;
+    tree(x - .22, z + .12, y, .9, i * 3, undefined, kind(0)); tree(x + .18, z - .14, y, .8, i * 3 + 1, undefined, kind(1)); tree(x + .16, z + .24, y, 1, i * 3 + 2, undefined, kind(2)); hTop[i] = y + .4; return;
+  }
+  if (!t.b || t.b === 'part') return;
+  if (t.b === 'ferris') L.wl.push(i);
+  if (t.b === 'power') L.tw.push(i);
+  if (t.b === 'road') { hTop[i] = road3d(i, t, x0, z0, x, z, y); return; }
+  if (t.b === 'rail') { rail(i, x, z, y); return; }
+  if (rising.has(i)) { L.rl.push([i, gx, gz, x, z, y]); return; } // drawn growing, every frame
+  let top = y;
+  if (G.isZone(t.b)) { top = zone(t, i, x, z, y); if (t.lvl && top > y + .05) { const f = t.b === 'R' && t.lvl === 1 ? .27 : .37; L.SH.push(x, z, f, f, y, top - y); } }
+  else {
+    const def = G.buildings[t.b], s = (def && def.size) || 1;
+    top = drawBuilding(t, i, gx, gz, x, z, y);
+    if (top > y + .05 && t.b !== 'park') L.SH.push(gx + s / 2, gz + s / 2, s * .38, s * .38, y, Math.min(top - y, 2.5));
+    for (let dz = 0; dz < s; dz++) for (let dx = 0; dx < s; dx++) if (G.inb(gx + dx, gz + dz)) hTop[(gz + dz) * N + gx + dx] = Math.max(hTop[(gz + dz) * N + gx + dx], top);
+  }
+  hTop[i] = Math.max(hTop[i], top);
+}
+const overlayNow = () => G.overlay && G.overlays.find(o => o.id === G.overlay);
+const cliffColor = () => G.filter('cliffColor', [140, 104, 70], {});
+// the whole city in one go (tests use this; the 3D view itself builds it in chunks, see 'chunks' below)
 V.buildMesh = () => {
   B = mk(); wheels = []; towers = []; risingTiles = []; treeShadows = []; const SH = []; // SH: [x, z, half width, half depth, y, height] of each building, for shadows
-  const N = G.N, map = G.map; hTop = new Float32Array(N * N);
-  const o = G.overlay && G.overlays.find(o => o.id === G.overlay);
-  const cliff = G.filter('cliffColor', [140, 104, 70], {});
-  for (let gz = 0; gz < N; gz++) for (let gx = 0; gx < N; gx++) {
-    const i = gz * N + gx, t = map[i], y = groundY(i), x0 = gx, z0 = gz, x = gx + .5, z = gz + .5;
-    hTop[i] = Math.max(hTop[i], y);
-    // ground colour
-    let g;
-    if (t.water) g = G.filter('waterColor', [50, 128, 200], t, i);
-    else {
-      const a = map[G.anchorOf(i)], def = G.buildings[a.b];
-      g = G.filter('groundColor', [98 + t.v * 12, 166 + t.v * 10, 76], t, i);
-      if (G.isZone(t.b) && t.lvl && t.b !== 'R') g = [168, 168, 160];
-      if (def && def.ground) g = def.ground;
-      g = g.map(c => c * (.95 + t.v * .07));
-    }
-    if (o) { const oc = parseRGBA(o.color(i)); if (oc) g = g.map((c, k) => c * (1 - oc[3]) + oc[k] * oc[3]); }
-    if (!G.owned[i]) g = g.map(c => c * .55);
-    flat(x0, z0, x0 + 1, z0 + 1, y, C(g), t.water ? 2 : !t.b || t.b === 'R' || t.b === 'park' ? 3 : 0); // 3 = grass texture
-    if (!t.water && !t.b && !o && G.owned[i]) sand(i, gx, gz, x0, z0, y);
-    if (t.water && t.b !== 'road') foam(i, gx, gz, x0, z0, y);
-    // cliffs down to lower neighbours, and the sides of the map
-    const nb = [[1, 0, x0 + 1, z0, x0 + 1, z0 + 1], [-1, 0, x0, z0 + 1, x0, z0], [0, 1, x0 + 1, z0 + 1, x0, z0 + 1], [0, -1, x0, z0, x0 + 1, z0]];
-    for (const [dx, dz, ax, az, bx, bz] of nb) {
-      const nx = gx + dx, nz = gz + dz, edge = nx < 0 || nz < 0 || nx >= N || nz >= N;
-      const ny = edge ? -.7 : groundY(nz * N + nx);
-      if (ny < y - .001) wall(ax, az, bx, bz, ny, y, dx, dz, C(edge ? [130, 94, 60] : cliff, edge ? .8 : 1));
-    }
-    if (!t.b && t.tree) {
-      const wet = (gx < N - 1 && map[i + 1].water) || (gx > 0 && map[i - 1].water) || (gz < N - 1 && map[i + N].water) || (gz > 0 && map[i - N].water), s2 = gx * 131 + gz;
-      const kind = k => wet && G.hsh(s2, k, 61) < .6 ? 2 : t.h >= 2 && G.hsh(s2, k, 62) < .65 ? 1 : undefined;
-      tree(x - .22, z + .12, y, .9, i * 3, undefined, kind(0)); tree(x + .18, z - .14, y, .8, i * 3 + 1, undefined, kind(1)); tree(x + .16, z + .24, y, 1, i * 3 + 2, undefined, kind(2)); hTop[i] = y + .4; continue;
-    }
-    if (!t.b || t.b === 'part') continue;
-    if (t.b === 'ferris') wheels.push(i);
-    if (t.b === 'power') towers.push(i);
-    if (t.b === 'road') { hTop[i] = road3d(i, t, x0, z0, x, z, y); continue; }
-    if (t.b === 'rail') { rail(i, x, z, y); continue; }
-    if (rising.has(i)) { risingTiles.push([i, gx, gz, x, z, y]); continue; } // drawn growing, every frame
-    let top = y;
-    if (G.isZone(t.b)) { top = zone(t, i, x, z, y); if (t.lvl && top > y + .05) { const f = t.b === 'R' && t.lvl === 1 ? .27 : .37; SH.push(x, z, f, f, y, top - y); } }
-    else {
-      const def = G.buildings[t.b], s = (def && def.size) || 1;
-      top = drawBuilding(t, i, gx, gz, x, z, y);
-      if (top > y + .05 && t.b !== 'park') SH.push(gx + s / 2, gz + s / 2, s * .38, s * .38, y, Math.min(top - y, 2.5));
-      for (let dz = 0; dz < s; dz++) for (let dx = 0; dx < s; dx++) if (G.inb(gx + dx, gz + dz)) hTop[(gz + dz) * N + gx + dx] = Math.max(hTop[(gz + dz) * N + gx + dx], top);
-    }
-    hTop[i] = Math.max(hTop[i], top);
-  }
+  const N = G.N; hTop = new Float32Array(N * N);
+  const o = overlayNow(), cliff = cliffColor(), L = { wl: wheels, rl: risingTiles, tw: towers, SH };
+  for (let gz = 0; gz < N; gz++) for (let gx = 0; gx < N; gx++) tileMesh(gx, gz, o, cliff, L);
   G.emit('mesh3d', V.parts, 'static'); // features add their own shapes (e.g. features/skytrain.js)
   const city = B;
   shadowBuf = shadowMesh(SH, treeShadows); treeShadows = null;
@@ -494,8 +503,8 @@ V.buildMesh = () => {
 // moves it, so the sun can go round without rebuilding anything) and the four edges swept between them. Drawn with the
 // stencil buffer so every spot is only darkened once, however many shapes cover it.
 let shadowBuf = null;
-function shadowMesh(SH, TS) {
-  B = mk();
+function shadowMesh(SH, TS, into) {
+  B = into ? reuse(into) : mk();
   const col = [0, 0, 0];
   const add = (cx, cz, hw, hd, y, h) => {
     const yy = y + .021, P = [[cx - hw, cz - hd], [cx + hw, cz - hd], [cx + hw, cz + hd], [cx - hw, cz + hd]];
@@ -620,17 +629,11 @@ V.ART = ART;
 V.mesh = { box, flat, wall, cyl, gable, tri, quad, C, PX, EYE, begin: () => { B = mk(); }, count: () => B.n / 12 };
 // shape makers for features: G.on('mesh3d', (P, kind) => ...) with kind 'static' (city mesh) or 'dynamic' (every frame)
 V.parts = { box, flat, cyl, wall, quad, C, groundY, PX };
-V.invalidate = () => { staticBuilt = false; }; // rebuild the city mesh on the next frame
+V.invalidate = () => { extraDirty = true; }; // rebuild the shapes features add (G.on("mesh3d", ..., "static")); map changes are found by themselves
 
 // ---------- drawing ----------
-let sig = 0, sigT = 0, staticBuilt = false, lastOverlay = '';
-function signature() {
-  const m = G.map, o = G.owned; let s = G.N * 7 + Math.floor(G.day / 30) * 13;
-  for (let i = 0; i < m.length; i++) { const t = m[i], b = t.b;
-    s = (Math.imul(s, 31) + (b ? b.charCodeAt(0) * 7 + b.charCodeAt(1) * 3 + b.length : 0) + t.lvl * 131 + t.h * 17 + (t.water ? 3 : 0) + (t.tree ? 5 : 0) + (o[i] ? 11 : 0) + (t.wk ? t.wk.charCodeAt(0) : 0)) | 0; }
-  return s;
-}
-let wheels = [], towers = [], fullT = 0;
+let sigT = 0;
+let wheels = [], towers = [];
 function upload(vbo, data, count, usage) { gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * 12), usage); }
 function dynamicParts(dt) {
   // cars: run every sprite's draw with G.drawCar swapped for a recorder (other 2D sprites draw off-screen)
@@ -641,7 +644,7 @@ function dynamicParts(dt) {
   ctx.save(); ctx.setTransform(1, 0, 0, 1, -1e5, -1e5);
   for (const s of list) { try { s.draw(); } catch (e) { } }
   ctx.restore(); G.drawCar = od; G.drawVehicle = ov;
-  B = mk();
+  B = reuse(dynB);
   const N = G.N, near = (x, z) => walk.on && Math.abs(x - walk.x) < 3 && Math.abs(z - walk.z) < 3, solid = [];
   // buses and train wagons sit right on their road / track
   for (const [gx, gy, h, dx, dy, L, Wd, H, rgb, glass] of vans) {
@@ -768,7 +771,7 @@ function drawPeds() {
   }
 }
 function previewParts() {
-  B = mk();
+  B = reuse(prevB);
   if (G.hover >= 0 && G.tool !== 'pan' && G.tool !== 'inspect' && G.playing && G.hover < G.N * G.N) {
     const T = G.TOOL[G.tool], ok = G.canPlace(G.hover).ok, col = ok ? C([255, 255, 255]) : C([255, 70, 70]);
     for (const j of G.toolFootprint(G.hover, T)) { if (j < 0) continue; const x = j % G.N, z = (j / G.N) | 0, y = groundY(j) + .03; flat(x + .03, z + .03, x + .97, z + .97, y, col); }
@@ -777,25 +780,135 @@ function previewParts() {
     const c = C([255, 210, 63]); flat(x, z, x + 1, z + .06, y, c); flat(x, z + .94, x + 1, z + 1, y, c); flat(x, z, x + .06, z + 1, y, c); flat(x + .94, z, x + 1, z + 1, y, c); }
   return B.n / 12;
 }
+// ---------- the city mesh, in chunks ----------
+// The city is cut into CH x CH tile chunks, each with its own GPU buffer. Only chunks whose tiles changed are rebuilt,
+// a few per frame (unbuilt and nearest first, within a small time budget), so opening 3D or a growing city never
+// freezes the game. Until a chunk is built a quick low-detail version of it is shown. The chunks stay on the GPU
+// between 3D visits, so opening 3D again is instant.
+const CH = 8, BUDGET = 10; // tiles per chunk side, ms of chunk building per frame
+let chunks = [], chunkN = 0, chunkFor = null, lodVBO = null, extraVBO = null, extraCount = 0, extraDirty = true, lookKey = '', rollT = 0, rollK = 0;
+function tileSig(i) { // everything about a tile that changes how its chunk (and its neighbours' chunks) looks
+  const t = G.map[i], b = t.b;
+  return ((b ? b.charCodeAt(0) * 7 + (b.charCodeAt(1) || 0) * 3 + b.length : 0) + t.lvl * 131 + t.h * 17 + (t.water ? 3 : 0) + (t.tree ? 5 : 0) +
+    (G.owned[i] ? 11 : 0) + (t.wk ? t.wk.charCodeAt(0) * 19 : 0) + Math.round((t.v || 0) * 6) * 29 + (t.fire ? 37 : 0) + (rising.has(i) ? 41 : 0)) | 0;
+}
+function chunkSig(c) {
+  const N = G.N; let s = 7;
+  for (let z = Math.max(0, c.z0 - 1); z < Math.min(N, c.z1 + 1); z++) for (let x = Math.max(0, c.x0 - 1); x < Math.min(N, c.x1 + 1); x++) s = (Math.imul(s, 31) + tileSig(z * N + x)) | 0;
+  return s;
+}
+function resetChunks() {
+  for (const c of chunks) { if (c.vbo) gl.deleteBuffer(c.vbo); if (c.shVbo) gl.deleteBuffer(c.shVbo); }
+  const N = G.N, n = Math.ceil(N / CH); chunkN = n; chunks = []; chunkFor = G.map;
+  for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++)
+    chunks.push({ x0: cx * CH, z0: cz * CH, x1: Math.min(N, (cx + 1) * CH), z1: Math.min(N, (cz + 1) * CH), sig: null, dirty: true, built: false, vbo: null, count: 0, shVbo: null, shCount: 0, wl: [], rl: [], tw: [], top: 1, lodFirst: 0, lodCount: 0 });
+  hTop = new Float32Array(N * N); extraDirty = true; wheels = []; towers = []; risingTiles = [];
+  buildLod();
+}
+function dirtyTile(i) { // a building finished rising, etc.
+  if (!chunks.length || !(i >= 0 && i < G.N * G.N)) return;
+  const c = chunks[Math.floor(((i / G.N) | 0) / CH) * chunkN + Math.floor((i % G.N) / CH)]; if (c) c.dirty = true;
+}
+function buildLod() { // a very simple city (flat ground + one box per building) shown where chunks are not built yet
+  const N = G.N; B = reuse(chunkB);
+  for (const c of chunks) {
+    c.lodFirst = B.n / 12;
+    for (let z = c.z0; z < c.z1; z++) for (let x = c.x0; x < c.x1; x++) {
+      const i = z * N + x, t = G.map[i], y = groundY(i);
+      let col = t.water ? [50, 128, 200] : t.b === 'road' ? [92, 96, 104] : t.tree ? [76, 136, 64] : [104, 170, 80];
+      if (!G.owned[i]) col = col.map(v => v * .55);
+      flat(x, z, x + 1, z + 1, y, C(col), t.water ? 2 : 0);
+      if (t.b && t.b !== 'road' && t.b !== 'part' && t.b !== 'rail') {
+        const zoneT = G.isZone(t.b), def = G.buildings[t.b], s = zoneT ? 1 : (def && def.size) || 1, h = zoneT ? (t.lvl ? .1 + t.lvl * .1 : 0) : .3;
+        if (h) box(x + s / 2, z + s / 2, s * .8, s * .8, y, h, t.b === 'R' ? [214, 186, 150] : t.b === 'C' ? [150, 176, 210] : t.b === 'I' ? [196, 184, 120] : [190, 186, 176]);
+      }
+    }
+    c.lodCount = B.n / 12 - c.lodFirst;
+  }
+  if (!lodVBO) lodVBO = gl.createBuffer();
+  upload(lodVBO, B.buf, B.n / 12, gl.STATIC_DRAW);
+}
+function buildChunk(c, o, cliff) {
+  const N = G.N;
+  for (let z = c.z0; z < c.z1; z++) for (let x = c.x0; x < c.x1; x++) hTop[z * N + x] = 0;
+  B = reuse(chunkB); c.wl = []; c.rl = []; c.tw = []; treeShadows = [];
+  const L = { wl: c.wl, rl: c.rl, tw: c.tw, SH: [] };
+  for (let z = c.z0; z < c.z1; z++) for (let x = c.x0; x < c.x1; x++) tileMesh(x, z, o, cliff, L);
+  const TS = treeShadows; treeShadows = null;
+  let top = 0;
+  for (let z = c.z0; z < c.z1; z++) for (let x = c.x0; x < c.x1; x++) { // big buildings that start in a neighbouring chunk
+    const i = z * N + x, a = G.anchorOf(i);
+    if (a !== i) { const ax = a % N, az = (a / N) | 0; if (ax < c.x0 || az < c.z0 || ax >= c.x1 || az >= c.z1) hTop[i] = Math.max(hTop[i], hTop[a]); }
+    top = Math.max(top, hTop[i]);
+  }
+  c.top = top;
+  if (!c.vbo) c.vbo = gl.createBuffer();
+  c.count = B.n / 12; upload(c.vbo, B.buf, c.count, gl.STATIC_DRAW);
+  shadowMesh(L.SH, TS, shB); c.shCount = B.n / 12; // this chunk's building and tree shadows
+  if (c.shCount) { if (!c.shVbo) c.shVbo = gl.createBuffer(); upload(c.shVbo, B.buf, c.shCount, gl.STATIC_DRAW); }
+  c.dirty = false; c.built = true;
+}
+function updateChunks(dt) {
+  if (!chunks.length || chunkFor !== G.map || chunkN !== Math.ceil(G.N / CH) || hTop.length !== G.N * G.N) resetChunks();
+  const ov = G.overlay || '';
+  const look = ov + '|' + Math.floor(G.day / 30) + '|' + (G.weather && G.weather.now ? G.weather.now() : '');
+  if (look !== lookKey) { lookKey = look; for (const c of chunks) c.dirty = true; extraDirty = true; }
+  let changed = false;
+  sigT -= dt;
+  if (sigT <= 0) {
+    sigT = .4;
+    for (const c of chunks) { const s = chunkSig(c); if (s !== c.sig) { if (c.sig !== null) changed = true; c.sig = s; c.dirty = true; } }
+    if (changed) extraDirty = true;
+  }
+  // a slow round of refreshing (land value colours, overlays and wet ground change without the map changing)
+  rollT += dt * chunks.length / (ov ? 4 : 20);
+  while (rollT >= 1) { rollT--; rollK = (rollK + 1) % chunks.length; chunks[rollK].dirty = true; }
+  let n = 0;
+  for (const c of chunks) if (c.dirty) n++;
+  if (n) {
+    const px = walk.on ? walk.x : cam.tx, pz = walk.on ? walk.z : cam.tz;
+    const pri = c => { const dx = (c.x0 + c.x1) / 2 - px, dz = (c.z0 + c.z1) / 2 - pz; return dx * dx + dz * dz - (c.built ? 0 : 1e7); };
+    const todo = chunks.filter(c => c.dirty).sort((a, b) => pri(a) - pri(b));
+    const t0 = performance.now(), o = overlayNow(), cliff = cliffColor();
+    for (let k = 0; k < todo.length; k++) { if (k && performance.now() - t0 > BUDGET) break; buildChunk(todo[k], o, cliff); }
+    wheels = []; risingTiles = []; towers = [];
+    for (const c of chunks) { for (const w of c.wl) wheels.push(w); for (const r of c.rl) risingTiles.push(r); for (const w of c.tw) towers.push(w); }
+  }
+  if (extraDirty) { // shapes from features (e.g. the sky train track): G.on('mesh3d', (P, 'static'))
+    extraDirty = false; B = reuse(chunkB); G.emit('mesh3d', V.parts, 'static');
+    if (!extraVBO) extraVBO = gl.createBuffer();
+    extraCount = B.n / 12; upload(extraVBO, B.buf, extraCount, gl.STATIC_DRAW);
+  }
+}
+function chunkVisible(c) { // skip chunks outside the view (all 8 corners beyond the same edge of the screen)
+  const xs = [c.x0, c.x1], ys = [-.8, c.top + 3], zs = [c.z0, c.z1], out = [0, 0, 0, 0, 0, 0];
+  for (const x of xs) for (const y of ys) for (const z of zs) {
+    const cx = M[0] * x + M[4] * y + M[8] * z + M[12], cy = M[1] * x + M[5] * y + M[9] * z + M[13];
+    const cz = M[2] * x + M[6] * y + M[10] * z + M[14], cw = M[3] * x + M[7] * y + M[11] * z + M[15];
+    if (cx < -cw) out[0]++; if (cx > cw) out[1]++; if (cy < -cw) out[2]++; if (cy > cw) out[3]++; if (cz < -cw) out[4]++; if (cz > cw) out[5]++;
+  }
+  return out.every(k => k < 8);
+}
+function drawChunks() {
+  let lodBound = false;
+  for (const c of chunks) {
+    if (!chunkVisible(c)) continue;
+    if (c.built) { if (c.count) { bindVBO(c.vbo); gl.drawArrays(gl.TRIANGLES, 0, c.count); lodBound = false; } }
+    else if (c.lodCount) { if (!lodBound) { bindVBO(lodVBO); lodBound = true; } gl.drawArrays(gl.TRIANGLES, c.lodFirst, c.lodCount); }
+  }
+  if (extraCount) { bindVBO(extraVBO); gl.drawArrays(gl.TRIANGLES, 0, extraCount); }
+}
+V.chunkStats = () => ({ chunks: chunks.length, built: chunks.filter(c => c.built).length, dirty: chunks.filter(c => c.dirty).length });
 function draw3d(dt) {
   const f = G.calcLight(), Lt = G.light;
   const cv = G.canvas, W = cv.width, H = cv.height;
   if (glc.width !== W || glc.height !== H) { glc.width = W; glc.height = H; }
   if (cam.spin) cam.yaw += dt * .15;
-  // rebuild the city shapes when something changed
-  sigT -= dt; fullT -= dt;
+  // rebuild the city shapes that changed (a few chunks per frame)
   const room = V.room; // inside a building (features/interiors.js): its room is drawn instead of the city
   if (room) {
-    if (!room.uploaded) { B = mk(); room.build(); staticCount = B.n / 12; upload(vboS, B.buf, staticCount, gl.STATIC_DRAW); room.uploaded = true; staticBuilt = false; }
-  } else if (!staticBuilt || sigT <= 0) {
-    sigT = .4;
-    const s = signature(), ov = G.overlay || '';
-    if (!staticBuilt || s !== sig || ov !== lastOverlay || fullT <= 0) {
-      fullT = ov ? 1.5 : 6; // overlays, land value colours and flashing lights change without the map changing
-      sig = s; lastOverlay = ov; staticCount = V.buildMesh(); upload(vboS, B.buf, staticCount, gl.STATIC_DRAW); staticBuilt = true;
-      shadowCount = shadowBuf ? shadowBuf.n / 12 : 0; if (shadowCount) upload(vboSh, shadowBuf.buf, shadowCount, gl.STATIC_DRAW); shadowBuf = null;
-    }
-  }
+    if (!room.uploaded) { B = mk(); room.build(); staticCount = B.n / 12; upload(vboS, B.buf, staticCount, gl.STATIC_DRAW); room.uploaded = true; }
+  } else updateChunks(dt);
   const dynCount = room ? (B = mk(), room.dynamic(dt), B.n / 12) : dynamicParts(dt); upload(vboD, B.buf, dynCount, gl.DYNAMIC_DRAW);
   const prevCount = room ? (B = mk(), 0) : previewParts(); upload(vboP, B.buf, prevCount, gl.DYNAMIC_DRAW);
   setupCamera(G.W, G.H);
@@ -816,12 +929,12 @@ function draw3d(dt) {
   else if (walk.on) { gl.uniform1f(loc.fog0, 6); gl.uniform1f(loc.fog1, G.N * 1.2); }
   else { gl.uniform1f(loc.fog0, cam.dist * 1.3); gl.uniform1f(loc.fog1, cam.dist * 3.6 + 10); }
   gl.uniform1f(loc.alpha, 1); gl.disable(gl.BLEND); gl.depthMask(true);
-  bindVBO(vboS); gl.drawArrays(gl.TRIANGLES, 0, staticCount);
+  if (room) { bindVBO(vboS); gl.drawArrays(gl.TRIANGLES, 0, staticCount); } else drawChunks();
   if (dynCount) { bindVBO(vboD); gl.drawArrays(gl.TRIANGLES, 0, dynCount); }
-  if (!room && shadowCount && Lt.sa > .005) { // shadows: see-through dark, each spot darkened once (stencil)
+  if (!room && chunks.some(c => c.built && c.shCount) && Lt.sa > .005) { // shadows: see-through dark, each spot darkened once (stencil)
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     if (hasStencil) { gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR); }
-    gl.uniform1f(loc.shA, Math.min(.3, Lt.sa * 1.2)); bindVBO(vboSh); gl.drawArrays(gl.TRIANGLES, 0, shadowCount);
+    gl.uniform1f(loc.shA, Math.min(.3, Lt.sa * 1.2)); for (const c of chunks) if (c.built && c.shCount) { bindVBO(c.shVbo); gl.drawArrays(gl.TRIANGLES, 0, c.shCount); }
     if (hasStencil) gl.disable(gl.STENCIL_TEST);
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
@@ -1118,7 +1231,7 @@ V.enter = () => {
   const c = G.cam, fx = (c.x / G.HW + c.y / G.HH) / 2, fy = (c.y / G.HH - c.x / G.HW) / 2;
   cam.tx = G.clamp(fx + .5, 0, G.N); cam.tz = G.clamp(fy + .5, 0, G.N); cam.dist = G.clamp(17 / c.z, 4, G.N * 1.7);
   cam.yaw = Math.PI / 4; cam.pitch = .62;
-  V.active = true; staticBuilt = false; bar.hidden = false; if (btn) btn.classList.add('on');
+  V.active = true; sigT = 0; bar.hidden = false; if (btn) btn.classList.add('on');
   G.hover = -1;
   G.toast('🧊 3D mode! Drag to spin (or use the buttons on the right), pinch or scroll to zoom.', 'good');
   if (G.sfx) G.sfx('open');
@@ -1134,8 +1247,8 @@ V.exit = () => {
 V.toggle = () => V.active ? V.exit() : V.enter();
 G.on('ready', () => { btn = G.ui.topButton('🧊', '3D view (V)', V.toggle); });
 G.on('showStart', () => V.exit());
-G.on('newCity', () => { staticBuilt = false; });
-G.on('load', () => { staticBuilt = false; });
+G.on('newCity', () => { chunkFor = null; }); // a different map: start the chunks again
+G.on('load', () => { chunkFor = null; });
 G.on('key', e => {
   const k = e.key.toLowerCase();
   if (k === 'v' && !e.ctrlKey && !e.metaKey) { V.toggle(); return true; }

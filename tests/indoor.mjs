@@ -146,8 +146,8 @@ board.act(rm.fun); board.act(rm.fun); ok(rm.fun.chalk.length === 2, 'writing on 
 for (let k = 0; k < 4; k++) board.act(rm.fun); ok(rm.fun.chalk.length === 0 || rm.fun.chalk.length === 1, 'full board gets wiped');
 rm = enterAs('C', 1);
 const shelfT = F.things(rm).find(t => t.id === 'shelf0'), till = F.things(rm).find(t => t.id === 'counter');
-shelfT.act(rm.fun); ok(rm.fun.basket.length === 1 && /Pay/.test(till.label(rm.fun)), 'picked something off the shelf');
-const mm = G.money; till.act(rm.fun); ok(G.money === mm && rm.fun.basket.length === 0, 'paying at the counter is free');
+shelfT.act(rm.fun); ok(rm.fun.basket.length === 1 && /Buy/.test(till.label(rm.fun)), 'picked something off the shelf');
+const mm = G.money; till.act(rm.fun); ok(G.money === mm && G.buy.shopOpen() === 'shop', 'the counter opens the shop (nothing is paid until you press Buy)'); G.buy.closeShop(); rm.fun.basket = [];
 
 // ---------- never changes money, people or saves ----------
 I.leave(true); Object.assign(G.map[bI], keepTile); tick(10);

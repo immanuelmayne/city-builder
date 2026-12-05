@@ -43,7 +43,7 @@ ok(ice && ice.icon === '🍦' && isRGB(ice.color) && ice.group === (G.CATS.shop 
 ok(!seen.has(ice.color.join(',')), 'and its own colour');
 
 // ---------- a city with lots of things: each one is found on the map ----------
-G.newCity({ name: 'Mapville', seed: 7 }); flush();
+G.newCity({ name: 'Mapville', seed: 7, size: 96 }); flush();
 const c = buildTestCity(G); runDays(G, 30); flush();
 G.money = 5e6; G.S.pop = Math.max(G.S.pop, 100000);
 clearArea(G, c - 10, c + 11, c + 10, G.N - 2);

@@ -196,7 +196,8 @@ function spawn(r) {
   const path = pathFor(h, g); if (!path || path.length < 2) return;
   const toWork = Math.random() < r.work;
   const car = { path: toWork ? path : path.slice().reverse(), k: 0, p: 0, sp: 2.1 + Math.random() * .8, wait: 0,
-    c: G.CAR_COLORS[(Math.random() * G.CAR_COLORS.length) | 0], home: h, who: k, toWork, gone: false };
+    c: G.CAR_COLORS[(Math.random() * G.CAR_COLORS.length) | 0], kd: Math.random() < .07 ? 2 : Math.random() < .1 ? 1 : 0, // car, van or lorry
+      home: h, who: k, toWork, gone: false };
   T.cars.push(car);
   return car;
 }
@@ -319,7 +320,7 @@ G.on('sprites', list => {
     const ax = a % N, ay = (a / N) | 0, bx = b % N, by = (b / N) | 0;
     const gx = ax + (bx - ax) * c.p, gy = ay + (by - ay) * c.p, wx = (gx - gy) * HW, wy = (gx + gy) * HH;
     if (wx < x0 || wx > x1 || wy < y0 || wy > y1) continue;
-    list.push({ gx, gy, draw: () => G.drawCar(a, b, c.p, c.c) });
+    list.push({ gx, gy, draw: () => G.drawCar(a, b, c.p, c.c, undefined, c.kd) });
   }
 });
 

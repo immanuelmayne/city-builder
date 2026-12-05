@@ -72,7 +72,9 @@ function clean(v, depth = 0) {
   }
   return v;
 }
-S.decode = async str => {
+// unpack any data packed with S.encode (cleaned: no HTML, no sneaky keys). Throws on broken data.
+// Also used by features/accounts.js to move an account to another device (#acct= links and .citybuilder files).
+S.unpack = async str => {
   str = String(str || '').trim();
   const kind = str[0], body = str.slice(1);
   if (!body || !(kind === 'j' || FORMATS[kind])) throw new Error('unknown link');
@@ -81,7 +83,10 @@ S.decode = async str => {
     if (!W.DecompressionStream) throw new Error('this browser cannot unpack the link');
     bytes = await pump(bytes, new W.DecompressionStream(FORMATS[kind]));
   }
-  const d = clean(JSON.parse(new W.TextDecoder().decode(bytes)));
+  return clean(JSON.parse(new W.TextDecoder().decode(bytes)));
+};
+S.decode = async str => {
+  const d = await S.unpack(str);
   const N = d && d.N;
   if (!d || d.v !== 2 || !Number.isInteger(N) || N < 8 || N > 200 || !Array.isArray(d.tiles) || d.tiles.length !== N * N ||
     !d.tiles.every(Array.isArray) || (d.owned != null && (typeof d.owned !== 'string' || d.owned.length !== N * N))) throw new Error('not a city');

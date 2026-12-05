@@ -7,7 +7,9 @@
 //   The first account made takes over any cities saved before accounts existed (nothing is lost).
 // For features: G.key(name) -> the localStorage key for the player signed in now (use it for anything saved per player).
 //   G.acct = the signed-in account (null = guest). G.emit('account', acct) after signing in / out.
-//   G.accounts = { list, create, signIn, signInGuest, signOut, update, remove, checkCode }
+//   G.accounts = { list, create, signIn, signInGuest, signOut, update, remove, checkCode, signInByName, pack, readMove, addMoved }
+// 🔑 Sign in (type your name + code) works for any account on this device. Accounts made on another device get here with
+// 📲 Move to another device: a '#acct=' link or a .citybuilder file (packed with features/share.js, code never included).
 // Loaded right after core.js so every feature can use G.key while it loads.
 (() => {
 'use strict';
@@ -125,6 +127,7 @@ const A = G.accounts = {
       if (!canHash()) return { error: '🔒 Secret codes don\'t work on this page' };
       n.salt = newSalt(); n.hash = await hashCode(n.salt, changes.code);
     }
+    n.e = Date.now(); // last edited: when an account is moved between devices, the newer copy wins
     writeList(list().map(x => x.id === id ? n : x));
     if (G.acct && G.acct.id === id) { G.acct = n; G.emit('accountChanged', n); }
     return { acct: n };
@@ -139,7 +142,146 @@ const A = G.accounts = {
     writeList(list().filter(x => x.id !== id));
     return { ok: true };
   },
+  findByName,
+  // sign in by typing a name (+ code). -> { acct } or { error, msg }; error = 'name' | 'missing' | 'code' | 'locked' | 'wrong'
+  async signInByName(name, code) {
+    if (!String(name || '').trim()) return { error: 'name', msg: '✏️ Type your name first' };
+    const a = findByName(name);
+    if (!a) return { error: 'missing', msg: NOT_HERE };
+    if (a.hash && !String(code || '').trim()) return { error: 'code', msg: '🔒 That account has a secret code. Type it in the code box too.' };
+    if (a.hash && A.locked()) return { error: 'locked', msg: `⏳ Too many tries. Wait ${A.locked()} seconds.` };
+    if (!(await A.signIn(a.id, code))) return { error: A.locked() ? 'locked' : 'wrong', msg: A.locked() ? `⏳ Too many tries. Wait ${A.locked()} seconds.` : '❌ That\'s not the code. Try again!' };
+    return { acct: G.acct };
+  },
+  // ---- moving an account to another device (there is no server, so the account travels in a link or a file) ----
+  // -> { data, acct } or { error }. data = packed text for '#acct=' links and .citybuilder files. Needs the code.
+  async pack(id, code) {
+    const a = find(id); if (!a) return { error: '😕 That account is gone' };
+    if (a.hash && Date.now() < lockUntil) return { error: `⏳ Too many tries. Wait ${A.locked()} seconds.` };
+    if (!(await A.checkCode(a, code))) { if (a.hash && ++tries >= 5) { tries = 0; lockUntil = Date.now() + 30000; } return { error: '❌ Wrong secret code' }; }
+    if (!G.share || !G.share.encode) return { error: '😕 Moving accounts doesn\'t work on this page' };
+    if (G.acct && G.acct.id === id && G.playing && !G.viewOnly) G.save(); // take the newest copy of the city being played
+    const keys = {}, p = prefix(id), s = ls();
+    for (const k of allKeys()) if (k && k.startsWith(p)) keys[k.slice(p.length)] = s.getItem(k);
+    const acct = {}; for (const f of ACCT_FIELDS) if (a[f] !== undefined) acct[f] = a[f]; // salt + hash only: never the code itself
+    return { data: await G.share.encode({ k: MOVE_KIND, v: 1, acct, keys }), acct: a };
+  },
+  moveLink(data) { const loc = window.location || { origin: '', pathname: '/' }; return loc.origin + loc.pathname + '#acct=' + data; },
+  // a moved account from a link, the part after '#acct=' or a .citybuilder file -> the checked payload. Throws when broken.
+  async readMove(str) {
+    str = String(str || '').trim();
+    const at = str.indexOf('#acct='); if (at >= 0) str = str.slice(at + 6);
+    if (!G.share || !G.share.unpack) throw new Error('no unpacker');
+    return checkMove(await G.share.unpack(str));
+  },
+  // adds a moved account to this device and signs in. Needs its code (if it has one).
+  // -> { acct, merged, renamed } or { error }. Never touches other accounts' data.
+  async addMoved(m, code) {
+    try { m = checkMove(m); } catch (e) { return { error: BROKEN }; }
+    const inc = m.acct;
+    if (inc.hash) {
+      if (Date.now() < lockUntil) return { error: `⏳ Too many tries. Wait ${A.locked()} seconds.` };
+      if (!(await A.checkCode(inc, code))) { if (++tries >= 5) { tries = 0; lockUntil = Date.now() + 30000; } return { error: '❌ That\'s not the code. Try again!' }; }
+      tries = 0;
+    }
+    const s = ls(); if (!s) return { error: '💾 There is no room to save on this device' };
+    const old = find(inc.id);
+    let rec, renamed = false;
+    const written = [];
+    try {
+      if (old) { // the same account came back: keep the newer copy of each city, the newer name/picture/code
+        mergeKeys(inc.id, m.keys, written);
+        rec = Object.assign({}, old);
+        if ((inc.e || inc.t || 0) > (old.e || old.t || 0)) {
+          for (const f of ['avatar', 'color', 'salt', 'hash', 'e']) rec[f] = inc[f] === undefined ? null : inc[f];
+          if (!nameError(inc.name, inc.id)) rec.name = inc.name;
+        }
+      } else {
+        rec = Object.assign({}, inc);
+        if (nameError(rec.name)) { rec.name = freeName(rec.name); renamed = true; }
+        for (const [k, v] of Object.entries(m.keys)) { s.setItem(prefix(inc.id) + k, v); written.push(prefix(inc.id) + k); }
+      }
+      rec.used = Date.now();
+      if (!writeList(old ? list().map(x => x.id === inc.id ? rec : x) : [...list(), rec])) throw new Error('full');
+    } catch (e) {
+      if (!old) for (const k of written) try { s.removeItem(k); } catch (e2) { }
+      return { error: '💾 There is no room to save on this device' };
+    }
+    setAcct(rec);
+    return { acct: rec, merged: !!old, renamed };
+  },
 };
+const NOT_HERE = 'That account isn\'t on this device yet. Accounts live on the device where you made them. ' +
+  'On that device, use 👤 Account → 📲 Move to another device.';
+const BROKEN = '😕 That account link is broken';
+const MOVE_KIND = 'city-builder-account';
+const ACCT_FIELDS = ['id', 'name', 'avatar', 'color', 'salt', 'hash', 't', 'e'];
+function findByName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return n ? list().find(a => String(a.name).toLowerCase() === n) || null : null;
+}
+function freeName(name) { // "Ava" -> "Ava 2" (or 3, 4, ...) so two different accounts never share a name
+  const base = String(name).trim();
+  for (let k = 2; k < 1000; k++) {
+    const sfx = ' ' + k, n = base.slice(0, NAME_MAX - sfx.length) + sfx;
+    if (!nameError(n)) return n;
+  }
+  return base.slice(0, 10) + ' ' + newId().slice(-4);
+}
+// moved accounts come from links, so check everything (share.js already removed HTML and __proto__ keys)
+function checkMove(m) {
+  const bad = () => { throw new Error('broken account'); };
+  if (!m || typeof m !== 'object' || m.k !== MOVE_KIND || m.v !== 1) bad();
+  const a = m.acct, keys = m.keys;
+  if (!a || typeof a !== 'object' || !keys || typeof keys !== 'object' || Array.isArray(keys)) bad();
+  if (typeof a.id !== 'string' || !/^[a-z0-9]{4,32}$/.test(a.id)) bad();
+  const name = typeof a.name === 'string' ? a.name.trim().slice(0, NAME_MAX) : '';
+  if (!name || G.badName(name)) bad();
+  const hash = a.hash == null ? null : a.hash;
+  if (hash !== null && (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash))) bad();
+  if (typeof a.salt !== 'string' || !/^[0-9a-f]{32}$/.test(a.salt)) bad();
+  const num = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : undefined);
+  const acct = { id: a.id, name, avatar: AVATARS.includes(a.avatar) ? a.avatar : AVATARS[0], color: COLOURS.includes(a.color) ? a.color : COLOURS[0],
+    salt: a.salt, hash, t: num(a.t) || Date.now() };
+  if (num(a.e)) acct.e = num(a.e);
+  const out = {};
+  for (const [k, v] of Object.entries(keys)) {
+    if (typeof v !== 'string' || !/^city-builder-[A-Za-z0-9_.-]{1,80}$/.test(k) || k.startsWith('city-builder-acct')) bad();
+    out[k] = v;
+  }
+  return { k: MOVE_KIND, v: 1, acct, keys: out };
+}
+// the same account arrives again: keep the newer copy of every city and challenge run, the best stars, and this
+// device's settings (settings only arrive when this device has none)
+function mergeKeys(id, keys, written) {
+  const s = ls(), p = prefix(id);
+  const J = v => { try { return JSON.parse(v); } catch (e) { return null; } };
+  const arr = v => (Array.isArray(v) ? v : []);
+  const set = (k, v) => { s.setItem(p + k, v); written.push(p + k); };
+  const handled = new Set();
+  for (const [listKey, slot] of [['city-builder-cities', 'city-builder-city-'], ['city-builder-runs', 'city-builder-run-']]) {
+    if (keys[listKey] == null) continue;
+    handled.add(listKey);
+    const mine = arr(J(s.getItem(p + listKey))).filter(c => c && typeof c.id === 'string');
+    const byId = new Map(mine.map(c => [c.id, c]));
+    for (const c of arr(J(keys[listKey]))) {
+      if (!c || typeof c.id !== 'string') continue;
+      const sk = slot + c.id; handled.add(sk);
+      if (typeof keys[sk] !== 'string') continue; // no city data came with it
+      const m = byId.get(c.id);
+      if (!m || s.getItem(p + sk) == null || (+c.t || 0) > (+m.t || 0)) { set(sk, keys[sk]); byId.set(c.id, c); }
+    }
+    set(listKey, JSON.stringify([...byId.values()]));
+  }
+  const BEST = 'city-builder-challenges'; // challenge stars: keep the most stars of each
+  if (keys[BEST] != null) {
+    handled.add(BEST);
+    const a = J(s.getItem(p + BEST)) || {}, b = J(keys[BEST]) || {}, o = {};
+    for (const src of [a, b]) if (src && typeof src === 'object') for (const [k, v] of Object.entries(src)) if (typeof v === 'number') o[k] = Math.max(o[k] || 0, v);
+    set(BEST, JSON.stringify(o));
+  }
+  for (const [k, v] of Object.entries(keys)) if (!handled.has(k) && s.getItem(p + k) == null) set(k, v);
+}
 function setAcct(a) {
   G.acct = a || null; picked = true;
   useKeys();
@@ -183,6 +325,16 @@ body.viewOnly #acctBadge { display: none !important; }
 #acctBadge .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acMe { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .acMe b { font-size: 20px; }
+.acHelp { background: rgba(94,200,255,.12); border: 1px solid rgba(94,200,255,.45); border-radius: 12px; padding: 9px 12px; margin: 4px 0 10px;
+  font-size: 14px; line-height: 1.4; color: var(--txt); }
+.acHelp[hidden] { display: none; }
+.acOr { text-align: center; font-size: 12px; color: var(--mut); margin: 10px 0 2px; }
+#acMoveTxt { width: 100%; height: 70px; resize: none; font: 12px/1.35 ui-monospace, Consolas, monospace; color: var(--txt); background: #0f1524;
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px; word-break: break-all; user-select: text; -webkit-user-select: text;
+  scrollbar-width: thin; scrollbar-color: rgba(255,210,63,.45) transparent; }
+#acMoveTxt::-webkit-scrollbar { width: 4px; } #acMoveTxt::-webkit-scrollbar-thumb { background: rgba(255,210,63,.45); border-radius: 4px; }
+#acctScreen .card { scrollbar-width: thin; scrollbar-color: rgba(255,210,63,.45) transparent; }
+#acctScreen .card::-webkit-scrollbar { width: 4px; } #acctScreen .card::-webkit-scrollbar-thumb { background: rgba(255,210,63,.45); border-radius: 4px; }
 @media (max-width: 600px) { #acctBadge .nm { display: none; } #acctBadge { padding: 3px; } .acGrid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }
 `;
   document.head.appendChild(css);
@@ -198,7 +350,22 @@ body.viewOnly #acctBadge { display: none !important; }
   document.body.appendChild(scr);
   const card = scr.firstElementChild || scr.querySelector('.card');
   card.addEventListener('click', onClick);
-  card.addEventListener('keydown', e => { if (e.key === 'Enter') { const p = card.querySelector('.big.primary'); if (p) p.click(); } });
+  // Enter in a text/code box presses the main button (not on buttons: they already click themselves with Enter)
+  card.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target || e.target.tagName !== 'INPUT') return;
+    e.preventDefault(); const p = card.querySelector('.big.primary'); if (p) p.click();
+  });
+  card.addEventListener('input', e => { // code boxes: numbers only; 4 numbers typed on a code page = go
+    const t = e.target; if (!t || !t.classList || !t.classList.contains('acCode')) return;
+    const v = String(t.value || '').replace(/\D/g, '').slice(0, 4); if (v !== t.value) t.value = v;
+    if (v.length === 4 && (ui.view === 'code' || ui.view === 'bring')) { const p = card.querySelector('.big.primary'); if (p) p.click(); }
+  });
+  card.addEventListener('change', e => { // 📥 Bring my account here: a .citybuilder file
+    const t = e.target; if (!t || t.id !== 'acFile' || !t.files || !t.files[0]) return;
+    const f = t.files[0]; t.value = '';
+    if (f.size > 20e6) { setErr(BROKEN); return; }
+    f.text().then(bringIn, () => setErr(BROKEN));
+  });
   ui.card = card; ui.scr = scr;
   drawBadge();
 });
@@ -230,16 +397,63 @@ function showPick() {
     (accts.length ? `<div class="acGrid">` + accts.map(a =>
       `<button class="acCard" data-act="pick" data-id="${esc(a.id)}" style="--c:${esc(a.color)}" title="Play as ${esc(a.name)}">` +
       `${a.hash ? '<span class="lk" title="Has a secret code">🔒</span>' : ''}${av(a)}<b>${esc(a.name)}</b></button>`).join('') + `</div>` : '') +
-    `<button class="big primary" data-act="new">➕ Make an account</button>` +
+    `<button class="big primary" data-act="signin">🔑 Sign in</button>` +
+    `<button class="big" data-act="new">➕ Make an account</button>` +
     `<button class="big" data-act="guest">🎮 Play as guest</button>` +
-    `<p class="acNote">📱 Accounts are saved on this device only. No email or passwords, just a name and a picture.<br>Each account keeps its own cities.</p>`);
+    `<p class="acNote">📱 Accounts are saved on this device. No email or passwords, just a name and a picture.<br>Each account keeps its own cities.` +
+    `<br>Made your account on another device? Tap 🔑 Sign in.</p>`);
 }
+const CODE_IN = (id, ph) => `<input id="${id}" class="acCode" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" ` +
+  `autocomplete="off" enterkeyhint="go" placeholder="${ph}">`;
+function showSignIn(err = '', name = '') { // type your name (+ code). Works for any account on this device.
+  ui.view = 'signin';
+  show(`<div class="acHead"><h2>🔑 Sign in</h2><p>Type your account name</p></div>` +
+    `<label class="acLbl" for="acSName">Your name</label>` +
+    `<input id="acSName" maxlength="${NAME_MAX}" autocomplete="username" autocapitalize="words" enterkeyhint="next" placeholder="Your name" value="${esc(name)}">` +
+    `<label class="acLbl" for="acCodeIn">Secret code <small style="color:var(--mut);font-weight:400">(only if your account has one)</small></label>` +
+    CODE_IN('acCodeIn', '••••') +
+    `<div class="acErr" id="acErr"></div><div class="acHelp" id="acHelp" hidden></div>` +
+    `<button class="big primary" data-act="signinGo">🔓 Sign in</button>` +
+    `<p class="acOr">Made your account on another device?</p>` +
+    `<button class="big" data-act="file">📥 Bring my account here</button>` +
+    `<input id="acFile" type="file" accept=".citybuilder,text/plain" hidden style="display:none">` +
+    `<button class="big" data-act="back">← Back</button>`);
+  if (err) signInMsg(err);
+  const i = $c(name ? '#acCodeIn' : '#acSName'); if (i && i.focus) i.focus();
+}
+function signInMsg(r) { // r = a message, or { error, msg } from signInByName
+  const msg = typeof r === 'string' ? r : r.msg, help = $c('#acHelp');
+  if (r && r.error === 'missing' && help) { setErr('🤔 No account called that here'); help.textContent = '📱 ' + msg; help.hidden = false; }
+  else { setErr(msg); if (help) help.hidden = true; }
+}
+function showBring(m, err = '') { // a moved account arrived: confirm with its code, then add + sign in
+  ui.view = 'bring'; ui.bring = m;
+  const a = m.acct, here = find(a.id);
+  show(`<div class="acHead">${av(a, 'big')}<h2>📲 Bring ${esc(a.name)} here?</h2>` +
+    `<p>${here ? 'This account is already on this device. Its newest cities will be kept.' : 'This adds the account and its cities to this device.'}</p></div>` +
+    (a.hash ? `<label class="acLbl" for="acCodeIn">Type the account's secret code</label>` + CODE_IN('acCodeIn', '••••') : '') +
+    `<div class="acErr" id="acErr">${esc(err)}</div>` +
+    `<button class="big primary" data-act="bringGo">✅ Add and sign in</button>` +
+    `<button class="big" data-act="back">← Back</button>` +
+    `<p class="acNote">Other accounts on this device are not changed.</p>`);
+  const i = $c('#acCodeIn'); if (i && i.focus) i.focus();
+}
+async function bringIn(str) { // from an #acct= link or a .citybuilder file
+  let m;
+  try { m = await A.readMove(str); } catch (e) {
+    if (ui.view === 'signin') signInMsg(BROKEN); else { showPick(); G.toast(BROKEN, 'bad'); }
+    G.sfx && G.sfx('error');
+    return false;
+  }
+  showBring(m); return true;
+}
+A.showSignIn = showSignIn; A.bringIn = bringIn;
 function showCode(a, why) {
   ui.view = 'code'; ui.codeFor = { id: a.id, why };
   const left = A.locked();
-  show(`<div class="acHead">${av(a, 'big')}<h2>${why === 'signin' ? 'Hi ' + esc(a.name) + '!' : why === 'edit' ? '✏️ Edit ' + esc(a.name) : '🗑️ Delete ' + esc(a.name)}</h2>` +
-    `<p>Type your secret code</p></div>` +
-    `<input id="acCodeIn" class="acCode" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••">` +
+  const title = { signin: 'Hi ' + esc(a.name) + '!', edit: '✏️ Edit ' + esc(a.name), move: '📲 Move ' + esc(a.name) }[why] || '🗑️ Delete ' + esc(a.name);
+  show(`<div class="acHead">${av(a, 'big')}<h2>${title}</h2>` +
+    `<p>Type your secret code</p></div>` + CODE_IN('acCodeIn', '••••') +
     `<div class="acErr" id="acErr">${left ? `⏳ Too many tries. Wait ${left} seconds.` : ''}</div>` +
     `<button class="big primary" data-act="code">🔓 Open</button><button class="big" data-act="back">← Back</button>`);
   const i = $c('#acCodeIn'); if (i && i.focus) i.focus();
@@ -294,6 +508,31 @@ async function onClick(e) {
     if (a.hash) showCode(a, 'signin'); else await finishSignIn(a.id);
   } else if (act === 'guest') {
     A.signInGuest(); done('👋 Playing as a guest. Your cities are saved on this device.');
+  } else if (act === 'signin') {
+    ui.after = null; showSignIn();
+  } else if (act === 'signinGo') {
+    const name = ($c('#acSName') || {}).value || '', code = ($c('#acCodeIn') || {}).value || '';
+    const r = await A.signInByName(name, code);
+    if (r.error) {
+      signInMsg(r);
+      if (r.error === 'wrong' || r.error === 'locked') { const i = $c('#acCodeIn'); if (i) { i.value = ''; if (i.focus) i.focus(); } }
+      else if (r.error === 'code') { const i = $c('#acCodeIn'); if (i && i.focus) i.focus(); }
+      G.sfx && G.sfx('error');
+      return;
+    }
+    writeList(list().map(x => x.id === r.acct.id ? Object.assign(x, { used: Date.now() }) : x));
+    done(`👋 Hi ${G.acct.avatar} ${G.acct.name}!`);
+  } else if (act === 'file') {
+    const f = $c('#acFile'); if (f && f.click) f.click();
+  } else if (act === 'bringGo') {
+    const m = ui.bring; if (!m) { showPick(); return; }
+    const r = await A.addMoved(m, ($c('#acCodeIn') || {}).value || '');
+    if (r.error) {
+      const i = $c('#acCodeIn'); if (i) { i.value = ''; if (i.focus) i.focus(); }
+      setErr(r.error); G.sfx && G.sfx('error'); return;
+    }
+    ui.bring = null;
+    done(`📲 ${r.acct.avatar} ${r.acct.name} is on this device now!` + (r.renamed ? ` (renamed: someone here already had that name)` : ''));
   } else if (act === 'new') {
     ui.after = null; showForm(null);
   } else if (act === 'back') {
@@ -304,6 +543,7 @@ async function onClick(e) {
     if (A.locked()) { setErr(`⏳ Too many tries. Wait ${A.locked()} seconds.`); return; }
     if (c.why === 'signin') { if (!(await finishSignIn(a.id, code))) wrong(); return; }
     if (!(await A.checkCode(a, code))) { wrong(); return; }
+    if (c.why === 'move') { await moveAccount(a, code); return; }
     ui.oldCode = code;
     if (c.why === 'edit') showForm(a); else askDelete(a);
   } else if (act === 'save') {
@@ -372,8 +612,9 @@ function openAcctMenu() {
     (a ? `<div class="acMe">${av(a, 'big')}<div><b>${esc(a.name)}</b><p style="margin:2px 0 0">${a.hash ? '🔒 Has a secret code' : '🔓 No secret code'}</p></div></div>`
       : `<div class="acMe"><span class="acAv big">👤</span><div><b>Guest</b><p style="margin:2px 0 0">Make an account to keep your own cities.</p></div></div>`) +
     `<button class="big primary" data-a="switch">🔄 Switch account / Sign out</button>` +
-    (a ? `<button class="big" data-a="edit">✏️ Edit account</button><button class="big" data-a="del">🗑️ Delete account</button>` : '') +
-    `<p class="acNote">📱 Accounts are saved on this device only.</p>`);
+    (a ? `<button class="big" data-a="move">📲 Move to another device</button>` +
+      `<button class="big" data-a="edit">✏️ Edit account</button><button class="big" data-a="del">🗑️ Delete account</button>` : '') +
+    `<p class="acNote">📱 Accounts are saved on this device. Use 📲 Move to another device to play on a different phone, tablet or computer.</p>`);
   card.onclick = e => {
     const b = e.target && e.target.closest && e.target.closest('button'); if (!b || !b.dataset.a) return;
     G.ui.closeModal('acct'); G.$('menu').hidden = true;
@@ -381,6 +622,7 @@ function openAcctMenu() {
     if (b.dataset.a === 'switch') { switchAccount(); return; }
     if (!me) return;
     ui.after = 'game';
+    if (b.dataset.a === 'move') { if (me.hash) showCode(me, 'move'); else moveAccount(me); return; }
     if (b.dataset.a === 'edit') { if (me.hash) showCode(me, 'edit'); else { ui.oldCode = undefined; showForm(me); } }
     else if (me.hash) showCode(me, 'del'); else { ui.oldCode = undefined; askDelete(me); }
   };
@@ -394,4 +636,74 @@ function switchAccount() {
   G.showStart(); showPick();
 }
 A.show = showPick; // opens the "Who's playing?" page
+
+// ---------- 📲 Move to another device ----------
+// The account (name, picture, colour, salt + hash of the code) and everything saved under it is packed into a link
+// (#acct=...) and a .citybuilder file. On the other device: open the link, or 🔑 Sign in → 📥 Bring my account here.
+const fileName = a => (String(a.name).replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'MyAccount') + '.citybuilder';
+async function moveAccount(a, code) {
+  let r;
+  try { r = await A.pack(a.id, code); } catch (e) { r = { error: '😕 Could not pack the account, sorry!' }; }
+  if (r.error) { if (ui.view === 'code' && !ui.scr.hidden) { setErr(r.error); G.sfx && G.sfx('error'); } else G.toast(r.error, 'bad'); return false; }
+  if (ui.scr) hide();
+  ui.after = null;
+  const url = A.moveLink(r.data), nav = window.navigator || {};
+  const phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const text = `📲 Open this on your other device to bring ${a.name}'s City Builder account there.`;
+  const card = movePopup(a, url, r.data);
+  if (nav.share && phone) { // phones and tablets: the normal "share to..." sheet (the pop-up stays for the file)
+    try { await nav.share({ title: a.name + ' · City Builder account', text, url }); return true; } catch (e) { }
+  }
+  copyLink(url, card && card.querySelector('#acMoveTxt'));
+  return true;
+}
+async function copyLink(url, box) {
+  const msg = '📋 Link copied! Open it on your other device.';
+  try { await window.navigator.clipboard.writeText(url); G.toast(msg, 'good'); return true; } catch (e) { }
+  try { if (box) { box.focus(); box.select(); if (document.execCommand('copy')) { G.toast(msg, 'good'); return true; } } } catch (e) { }
+  return false;
+}
+function saveFile(a, data) {
+  try {
+    const blob = new Blob([data], { type: 'text/plain' }), u = URL.createObjectURL(blob), l = document.createElement('a');
+    l.href = u; l.download = fileName(a); document.body.appendChild(l); l.click(); l.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 4000);
+    G.toast(`💾 Saved ${fileName(a)}. Send it to your other device.`, 'good');
+  } catch (e) { G.toast('😕 Could not save the file here. Use the link instead.', 'bad'); }
+}
+function movePopup(a, url, data) {
+  const nav = window.navigator || {};
+  const card = G.ui.modal('acctMove', '📲 Move to another device',
+    `<div class="acMe">${av(a)}<div><b>${esc(a.name)}</b><p style="margin:2px 0 0">and all ${esc(a.name)}'s cities, challenges and stars</p></div></div>` +
+    `<p><b>1.</b> Open this link on the other device:</p><textarea id="acMoveTxt" readonly></textarea>` +
+    `<button class="big primary" data-mv="copy">📋 Copy link</button>` +
+    (nav.share ? `<button class="big" data-mv="send">📲 Send with…</button>` : '') +
+    `<p class="acOr">or, if the link is too long for your chat app:</p>` +
+    `<button class="big" data-mv="file">💾 Save as a file (${esc(fileName(a))})</button>` +
+    `<p style="font-size:13px">On the other device: open City Builder → 🔑 Sign in → 📥 Bring my account here, and pick the file.</p>` +
+    (a.hash ? `<p class="acNote">🔒 Your secret code is not in the link. You'll type it on the other device.</p>`
+      : `<p class="acNote">⚠️ This account has no secret code, so anyone with the link can use it. Only send it to yourself.</p>`) +
+    `<p class="acNote">This copies the account. It stays on this device too.</p>`);
+  const box = card.querySelector('#acMoveTxt'); if (box) box.value = url;
+  card.onclick = e => {
+    const b = e.target && e.target.closest && e.target.closest('button'); if (!b || !b.dataset.mv) return;
+    if (b.dataset.mv === 'copy') copyLink(url, box).then(ok => { if (!ok) G.toast('✋ Copying is blocked here: select the link in the box and copy it yourself.'); });
+    else if (b.dataset.mv === 'send') nav.share({ title: a.name + ' · City Builder account', url }).catch(() => {});
+    else saveFile(a, data);
+  };
+  return card;
+}
+A.move = moveAccount;
+
+// opening a "#acct=..." link (made by 📲 Move to another device) adds that account here
+const acctData = () => { const h = (window.location && window.location.hash) || ''; return h.startsWith('#acct=') ? h.slice(6) : null; };
+const clearHash = () => { try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { try { window.location.hash = ''; } catch (e2) { } } };
+G.on('startup', () => {
+  const d = acctData(); if (d == null) return false;
+  clearHash(); // so a reload doesn't bring it in again
+  G.showStart();
+  if (ui.card) bringIn(d);
+  return true;
+});
+addEventListener('hashchange', () => { if (acctData() != null) { if (G.playing && !G.viewOnly) G.save(); window.location.reload(); } });
 })();

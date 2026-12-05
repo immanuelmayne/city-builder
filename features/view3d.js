@@ -1114,6 +1114,7 @@ function showWalkUI(on) {
   if (bar) { const b = bar.querySelector('[data-a=w]'); if (b) { b.classList.toggle('on', on); b.title = on ? 'Stop walking (look from the sky)' : 'Walk around as a person'; } }
   if (on && !joy) buildJoystick();
   if (joy) joy.hidden = !on;
+  document.body.classList.toggle('walking', !!on);
   if (jumpBtn) jumpBtn.hidden = !on;
   if (on && !mini) buildMini();
   if (mini) { mini.hidden = !on; if (on) placeMini(); }
@@ -1174,6 +1175,13 @@ function buildJoystick() {
   st.textContent = `#v3joy { position: fixed; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(112px + env(safe-area-inset-bottom, 0px)); width: 116px; height: 116px; border-radius: 50%;
     background: rgba(18,24,38,.55); border: 2px solid rgba(255,255,255,.35); z-index: 3; touch-action: none; }
     #v3joy[hidden] { display: none; }
+    /* phones: the 3D buttons (#v3bar) stand along the right edge, so the action buttons sit in two columns left of it
+       (✋ Use / 🚪 Door at 72px, ⤴️ Jump / 🚗 Drive / 🚏 Bus at 152px) and the stick stays bottom-left; the 2D demand
+       meter and tool tip would sit under the stick, so they hide while walking */
+    @media (max-width: 600px) { body.walking #rci, body.walking #tip { display: none !important; } }
+    @media (max-width: 360px) { body #v3joy { left: calc(8px + env(safe-area-inset-left, 0px)); width: 104px; height: 104px; }
+      body #v3jump, body #v3use, body #v3door, body #v3drive { width: 64px; height: 64px; }
+      body #v3jump, body #v3drive { right: calc(140px + env(safe-area-inset-right, 0px)); } body #v3bus { right: calc(72px + env(safe-area-inset-right, 0px)); } }
     #v3joy div { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255,210,63,.9); pointer-events: none; }`;
   document.head.appendChild(st); document.body.appendChild(joy);
   const knob = joy.firstChild; let id = null;
@@ -1191,7 +1199,7 @@ function buildJoystick() {
   const js = document.createElement('style');
   js.textContent = `#v3jump { position: fixed; right: calc(70px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
     border-radius: 50%; font-size: 28px; background: rgba(18,24,38,.55); border: 2px solid rgba(255,255,255,.35); z-index: 3; touch-action: none; }
-    @media (max-width: 600px) { #v3jump { right: calc(96px + env(safe-area-inset-right, 0px)); } }
+    @media (max-width: 600px) { #v3jump { right: calc(152px + env(safe-area-inset-right, 0px)); } }
     #v3jump[hidden] { display: none; } #v3jump:active { background: rgba(255,210,63,.9); }`;
   document.head.appendChild(js); document.body.appendChild(jumpBtn);
   jumpBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); V.jump(); });

@@ -386,7 +386,7 @@ function buildUI() {
   const st = document.createElement('style');
   st.textContent = `#v3door { position: fixed; right: calc(152px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
     border-radius: 50%; font-size: 13px; line-height: 1.1; font-weight: 700; padding: 0; background: rgba(18,24,38,.7); border: 2px solid rgba(255,210,63,.8); z-index: 3; touch-action: none; }
-    @media (max-width: 600px) { #v3door { right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); } }
+    @media (max-width: 600px) { #v3door { right: calc(72px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); } }
     #v3door b { display: block; font-size: 26px; } #v3door[hidden] { display: none; } #v3door:active { background: rgba(255,210,63,.9); color: #1b1b1b; }
     #v3room { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); z-index: 3; padding: 6px 16px; font-size: 17px; font-weight: 700; color: var(--acc, #ffd23f);
       white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

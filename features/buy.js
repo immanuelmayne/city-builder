@@ -290,7 +290,7 @@ function updateDriveBtn() {
     const st = document.createElement('style');
     st.textContent = `#v3drive { position: fixed; right: calc(316px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
       border-radius: 50%; font-size: 13px; line-height: 1.1; font-weight: 700; padding: 0; background: rgba(18,24,38,.7); border: 2px solid rgba(90,180,255,.9); z-index: 3; touch-action: none; }
-      @media (max-width: 600px) { #v3drive { right: calc(96px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); } }
+      @media (max-width: 600px) { #v3drive { right: calc(152px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); } }
       #v3drive b { display: block; font-size: 26px; } #v3drive[hidden] { display: none; } #v3drive:active { background: rgba(90,180,255,.9); color: #1b1b1b; }`;
     document.head.appendChild(st); document.body.appendChild(driveBtn);
     driveBtn.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); if (drv) stopDrive(); else startDrive(carNear(1.3)); });

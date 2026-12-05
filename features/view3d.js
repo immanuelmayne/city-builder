@@ -1189,6 +1189,7 @@ function buildJoystick() {
   const js = document.createElement('style');
   js.textContent = `#v3jump { position: fixed; right: calc(70px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
     border-radius: 50%; font-size: 28px; background: rgba(18,24,38,.55); border: 2px solid rgba(255,255,255,.35); z-index: 3; touch-action: none; }
+    @media (max-width: 600px) { #v3jump { right: calc(96px + env(safe-area-inset-right, 0px)); } }
     #v3jump[hidden] { display: none; } #v3jump:active { background: rgba(255,210,63,.9); }`;
   document.head.appendChild(js); document.body.appendChild(jumpBtn);
   jumpBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); V.jump(); });

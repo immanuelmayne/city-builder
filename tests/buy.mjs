@@ -62,6 +62,7 @@ walk.x += 4; tick(120);
 const d1 = Math.hypot(B.pet().x - walk.x, B.pet().z - walk.z);
 ok(d1 < 1, `the puppy caught up with you (${d1.toFixed(2)} tiles away)`);
 walk.x -= 20; tick(10); ok(Math.hypot(B.pet().x - walk.x, B.pet().z - walk.z) < 1, 'and keeps up when you go far (it hurries over)');
+{ const w = walk, pt = B.pet(), ahead = (pt.x - w.x) * -Math.sin(w.yaw) + (pt.z - w.z) * -Math.cos(w.yaw); ok(ahead > 0.1 && Math.hypot(pt.x - w.x, pt.z - w.z) < 1, `the pet is in front of you where the camera can see it (${ahead.toFixed(2)} ahead)`); }
 B.setPet(-1); tick(2); const nNo = dyn(); B.setPet(0); tick(5); ok(dyn() > nNo, 'no pet is drawn when none is picked');
 
 // ---------- cars: parked near home, saved, drivable ----------

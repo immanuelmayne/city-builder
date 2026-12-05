@@ -125,29 +125,30 @@ function drawCar(P, x, z, y, an, k, col, driving) {
   part(P, x, z, an, s.len * .5, -s.wid * .3, y + s.h * .5, .008, .02, .015, [255, 240, 170]); part(P, x, z, an, s.len * .5, s.wid * .3, y + s.h * .5, .008, .02, .015, [255, 240, 170]);
 }
 function drawPet(P, p, y, k, tm) {
+  const PS = 2.2, sp = (P, x, z, an, du, dv, y0, w, d, h, c) => part(P, x, z, an, du * PS, dv * PS, y + (y0 - y) * PS, w * PS, d * PS, h * PS, c); // pets are drawn bigger so you can see them
   const { x, z, an } = p, bob = Math.abs(Math.sin(tm * 12 + p.ph)) * (p.moving ? .012 : 0);
   if (k === 'puppy' || k === 'kitten') {
     const s = k === 'kitten' ? .78 : 1, c = k === 'kitten' ? [150, 150, 158] : [205, 150, 90], dk = k === 'kitten' ? [100, 100, 108] : [150, 100, 55];
-    for (const [du, dv] of [[-.035, -.014], [-.035, .014], [.035, -.014], [.035, .014]]) part(P, x, z, an, du * s, dv * s, y, .014 * s, .012 * s, .03 * s + bob * .3, dk);
-    part(P, x, z, an, 0, 0, y + .026 * s + bob, .11 * s, .05 * s, .042 * s, c);
-    part(P, x, z, an, .065 * s, 0, y + .04 * s + bob, .045 * s, .04 * s, .04 * s, c);
-    part(P, x, z, an, .088 * s, 0, y + .046 * s + bob, .014 * s, .022 * s, .014 * s, [40, 30, 30]);
-    part(P, x, z, an, .055 * s, -.016 * s, y + .078 * s + bob, .012 * s, .01 * s, (k === 'kitten' ? .022 : .016) * s, dk); part(P, x, z, an, .055 * s, .016 * s, y + .078 * s + bob, .012 * s, .01 * s, (k === 'kitten' ? .022 : .016) * s, dk);
-    part(P, x, z, an, -.07 * s, Math.sin(tm * (k === 'kitten' ? 3 : 14)) * .012, y + .05 * s + bob, .04 * s, .01 * s, .01 * s, c);
+    for (const [du, dv] of [[-.035, -.014], [-.035, .014], [.035, -.014], [.035, .014]]) sp(P, x, z, an, du * s, dv * s, y, .014 * s, .012 * s, .03 * s + bob * .3, dk);
+    sp(P, x, z, an, 0, 0, y + .026 * s + bob, .11 * s, .05 * s, .042 * s, c);
+    sp(P, x, z, an, .065 * s, 0, y + .04 * s + bob, .045 * s, .04 * s, .04 * s, c);
+    sp(P, x, z, an, .088 * s, 0, y + .046 * s + bob, .014 * s, .022 * s, .014 * s, [40, 30, 30]);
+    sp(P, x, z, an, .055 * s, -.016 * s, y + .078 * s + bob, .012 * s, .01 * s, (k === 'kitten' ? .022 : .016) * s, dk); sp(P, x, z, an, .055 * s, .016 * s, y + .078 * s + bob, .012 * s, .01 * s, (k === 'kitten' ? .022 : .016) * s, dk);
+    sp(P, x, z, an, -.07 * s, Math.sin(tm * (k === 'kitten' ? 3 : 14)) * .012, y + .05 * s + bob, .04 * s, .01 * s, .01 * s, c);
   } else if (k === 'bunny') {
     const hop = Math.abs(Math.sin(tm * 9 + p.ph)) * (p.moving ? .03 : 0), c = [245, 245, 245];
-    part(P, x, z, an, 0, 0, y + .012 + hop, .07, .045, .045, c); part(P, x, z, an, .04, 0, y + .035 + hop, .034, .034, .034, c);
-    part(P, x, z, an, .04, -.008, y + .068 + hop, .01, .008, .045, [255, 200, 210]); part(P, x, z, an, .04, .008, y + .068 + hop, .01, .008, .045, c);
-    part(P, x, z, an, -.04, 0, y + .03 + hop, .022, .022, .022, [255, 255, 255]);
+    sp(P, x, z, an, 0, 0, y + .012 + hop, .07, .045, .045, c); sp(P, x, z, an, .04, 0, y + .035 + hop, .034, .034, .034, c);
+    sp(P, x, z, an, .04, -.008, y + .068 + hop, .01, .008, .045, [255, 200, 210]); sp(P, x, z, an, .04, .008, y + .068 + hop, .01, .008, .045, c);
+    sp(P, x, z, an, -.04, 0, y + .03 + hop, .022, .022, .022, [255, 255, 255]);
   } else if (k === 'fish') { // a goldfish in a little floating bowl
     const fy = y + .14 + Math.sin(tm * 2 + p.ph) * .008;
-    P.cyl(x, z, fy, .034, .045, [190, 225, 245], 10, .04); P.cyl(x, z, fy, .03, .02, [90, 170, 230], 10, .03);
-    part(P, x, z, an, Math.sin(tm * 3) * .01, 0, fy + .02, .03, .012, .015, [255, 140, 30]); part(P, x, z, an, Math.sin(tm * 3) * .01 - .02, 0, fy + .02, .012, .004, .014, [255, 100, 20]);
+    const fb = y + (fy - y) * PS; P.cyl(x, z, fb, .034 * PS, .045 * PS, [190, 225, 245], 10, .04 * PS); P.cyl(x, z, fb, .03 * PS, .02 * PS, [90, 170, 230], 10, .03 * PS);
+    sp(P, x, z, an, Math.sin(tm * 3) * .01, 0, fy + .02, .03, .012, .015, [255, 140, 30]); sp(P, x, z, an, Math.sin(tm * 3) * .01 - .02, 0, fy + .02, .012, .004, .014, [255, 100, 20]);
   } else if (k === 'parrot') { // flies at your shoulder
     const fy = y + .14 + Math.sin(tm * 3 + p.ph) * .01, fl = Math.sin(tm * 18 + p.ph) * .018;
-    part(P, x, z, an, 0, 0, fy, .05, .028, .028, [60, 190, 90]); part(P, x, z, an, .03, 0, fy + .012, .024, .024, .024, [230, 50, 50]);
-    part(P, x, z, an, .047, 0, fy + .015, .012, .01, .01, [250, 200, 40]); part(P, x, z, an, -.045, 0, fy + .004, .04, .012, .008, [60, 120, 230]);
-    part(P, x, z, an, 0, .026, fy + .012 + fl, .028, .03, .004, [60, 120, 230]); part(P, x, z, an, 0, -.026, fy + .012 - fl, .028, .03, .004, [60, 120, 230]);
+    sp(P, x, z, an, 0, 0, fy, .05, .028, .028, [60, 190, 90]); sp(P, x, z, an, .03, 0, fy + .012, .024, .024, .024, [230, 50, 50]);
+    sp(P, x, z, an, .047, 0, fy + .015, .012, .01, .01, [250, 200, 40]); sp(P, x, z, an, -.045, 0, fy + .004, .04, .012, .008, [60, 120, 230]);
+    sp(P, x, z, an, 0, .026, fy + .012 + fl, .028, .03, .004, [60, 120, 230]); sp(P, x, z, an, 0, -.026, fy + .012 - fl, .028, .03, .004, [60, 120, 230]);
   }
 }
 
@@ -158,7 +159,7 @@ function petStep(dt) {
   const e = E(), w = W();
   if (!walking() || e.pet < 0 || !e.pets[e.pet] || drv) { if (!walking()) pp = null; return; }
   const sx = Math.sin(w.yaw), cz = Math.cos(w.yaw), fx = -sx, fz = -cz, rx = cz, rz = -sx;
-  const tx = w.x - fx * .34 + rx * .2, tz = w.z - fz * .34 + rz * .2;
+  const tx = w.x + fx * .32 + rx * .17, tz = w.z + fz * .32 + rz * .17; // a little ahead and to your right so it is in view (behind you is behind the camera)
   if (!pp || Math.hypot(pp.x - w.x, pp.z - w.z) > 8) pp = { x: tx, z: tz, an: Math.atan2(fz, fx), ph: Math.random() * 6, moving: false, stuck: 0 };
   const dx = tx - pp.x, dz = tz - pp.z, d = Math.hypot(dx, dz);
   pp.moving = d > .1;
@@ -268,6 +269,7 @@ function updateDriveBtn() {
     const st = document.createElement('style');
     st.textContent = `#v3drive { position: fixed; right: calc(316px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
       border-radius: 50%; font-size: 13px; line-height: 1.1; font-weight: 700; padding: 0; background: rgba(18,24,38,.7); border: 2px solid rgba(90,180,255,.9); z-index: 3; touch-action: none; }
+      @media (max-width: 600px) { #v3drive { right: calc(96px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); } }
       #v3drive b { display: block; font-size: 26px; } #v3drive[hidden] { display: none; } #v3drive:active { background: rgba(90,180,255,.9); color: #1b1b1b; }`;
     document.head.appendChild(st); document.body.appendChild(driveBtn);
     driveBtn.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); if (drv) stopDrive(); else startDrive(carNear(1.3)); });

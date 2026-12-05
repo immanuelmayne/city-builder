@@ -654,7 +654,7 @@ function walkStep(dt) {
 // jump (Space or the ⤴️ button); not while swimming or already in the air
 V.jump = () => {
   if (!walk.on || walk.swim || walk.hop > 0 || walk.vy > 0) return false;
-  walk.vy = 1.15; walk.hop = .0001; return true;
+  walk.vy = 1.9; walk.hop = .0001; return true; // about 2.5x your height
 };
 // tapping 🚶 opens the map so you can choose where to appear
 V.walkStart = () => {

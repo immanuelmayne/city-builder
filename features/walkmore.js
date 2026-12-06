@@ -5,11 +5,16 @@
 // - Road safety 🚗: cars and buses treat you as something in their lane. They stop behind you and honk 📯 if you stay
 //   in the road. Step right in front of a moving car and you get bumped over (cartoon style: 💫 "Ouch! Look both
 //   ways!"), then wake up on the nearest sidewalk, safe from cars for a few seconds. No damage, no money lost.
+// - Sky train rides 🚈: walk up to (or under) a 🚉 Sky Station and press E (or the 🚈 button) to wait. A real sky train from
+//   features/skytrain.js comes and waits: "🚈 Get on". You ride up on the raised track in the middle car, looking out of the
+//   window, until the train stops at a 🚉 station: E / "Get off here" puts you at that station (on the ground, never inside a
+//   building). Free, like the bus (money never changes). It shares the bus button and the E key.
 // Bus stops and buses are marked on the walking map.
 // API: G.walkmore = { state, action, nearStop, waitForBus, board, getOff, lanes, sidewalkSpot, busAt, busPos }
 (() => {
 'use strict';
 const S = { mode: null, stop: -1, bus: null, at: -1, hold: 0, tumble: 0, inv: 0, honkT: 0, honkCool: 0, est: -1 };
+const K = { mode: null, stop: -1, train: null, at: -1, hold: 0, est: -1, last: -1, byaw: 0, noTrain: 0 }; // the sky train ride (mode: null / 'wait' / 'ride')
 const TUMBLE = 1.6, SAFE = 3; // seconds lying on the road, seconds cars can't bump you after waking up
 const REACH = .75;            // how close to a bus stop you must be to wait there
 const V = () => G.view3d, W = () => G.view3d && G.view3d.walk;
@@ -119,6 +124,103 @@ function arrive(b, X) {
   say('🚏 Bus stop! Press E or 🚏 Get off here, or stay on for the next stop.', 'good');
 }
 
+// ---------- sky trains 🚈 ----------
+const sky = () => (G.skytrain && G.skytrain.trains ? G.skytrain.trains() : []);
+const PXS = 1 / 34, SKYREACH = 1.15, TRAIN_SPEED = 3.4;
+// the 🚉 station tile this train is standing at (it only stops at the two ends of its track), or -1
+function trainAt(t) {
+  if (!t || !(t.wait > 0)) return -1;
+  const L = t.path.length - 1, tail = t.s - t.dir * .62 * 2;
+  for (const s of [t.s, tail]) { const r = Math.round(s); if ((r === 0 || r === L) && Math.abs(s - r) < .3 && G.sky[t.path[r]] === 2) return t.path[r]; }
+  return -1;
+}
+// the sky station you are standing at (or under)
+function nearStation() {
+  const w = W(), N = G.N, net = G.skytrain; if (!w || !net || !net.stations) return -1;
+  let best = -1, bd = SKYREACH;
+  for (const i of net.stations) { const d = Math.hypot(i % N + .5 - w.x, ((i / N) | 0) + .5 - w.z); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+// about how many seconds until a train gets to station X (-1 = none come here, Infinity = time is paused)
+function trainEta(X) {
+  if (!mult()) return Infinity;
+  let best = -1;
+  for (const t of sky()) {
+    const L = t.path.length - 1; if (t.path[0] !== X && t.path[L] !== X) continue;
+    if (trainAt(t) === X) return 0;
+    const end = t.path[L] === X ? L : 0, toward = (end - t.s) * t.dir >= 0;
+    const d = toward ? Math.abs(end - t.s) : Math.abs(t.s - (L - end)) + L; // away from it: runs to the far end first, then comes back
+    const e = (Math.max(0, t.wait) + d / TRAIN_SPEED + (toward ? 0 : 2)) / mult();
+    if (best < 0 || e < best) best = e;
+  }
+  return best;
+}
+function waitForTrain(X = nearStation()) {
+  if (X < 0) return false;
+  const net = G.skytrain, conn = net && net.connected && net.connected.has(X);
+  if (!conn || !sky().some(t => t.path[0] === X || t.path[t.path.length - 1] === X)) {
+    say('🚈 No sky trains come here yet. Build another 🚉 Sky Station on the same 🚝 sky track!', 'bad');
+    return false;
+  }
+  Object.assign(K, { mode: 'wait', stop: X, train: null, hold: 0, noTrain: 0, est: trainEta(X) });
+  say('🚈 Waiting for the sky train... it will stop right here for you.', 'good');
+  return true;
+}
+const trainHere = () => sky().find(t => trainAt(t) === K.stop);
+function boardTrain() {
+  const w = W(); if (K.mode !== 'wait' || !walking()) return false;
+  const t = trainHere(); if (!t) return false;
+  Object.assign(K, { mode: 'ride', train: t, at: K.stop, last: K.stop });
+  t.rider = true; t.wait = Math.max(t.wait, 1.5);
+  const q = G.skytrain.cars(t)[1], yaw = Math.atan2(-q.dx * t.dir, -q.dy * t.dir);
+  K.byaw = yaw;
+  Object.assign(w, { riding: true, yaw: yaw - .5, pitch: 0, hop: 0, vy: 0, swim: false, jx: 0, jy: 0 });
+  seatTrain();
+  if (G.sfx) G.sfx('ding');
+  say('🚈 All aboard! The ride is free. Look out of the window: the train stops at every end 🚉 station. Press E or 🚉 Get off here.', 'good');
+  return true;
+}
+function releaseTrain() { if (K.train) K.train.rider = false; const w = W(); if (w) w.riding = false; K.train = null; K.mode = null; K.at = -1; }
+function getOffTrain(force) {
+  const w = W(); if (K.mode !== 'ride') return false;
+  const t = K.train, X = trainAt(t);
+  if (!force && X < 0) { say('🚈 Wait until the train stops at a 🚉 station, then you can get off.', 'bad'); return false; }
+  const at = X >= 0 ? X : K.last; releaseTrain();
+  if (at >= 0) { w.x = at % G.N + .5; w.z = ((at / G.N) | 0) + .5; w.y = G.skytrain.deckAt(at) * PXS + .09; }
+  w.hop = 0; w.vy = 0; w.roll = 0;
+  V().walkMove(0, 0); // step to a free spot (not inside a building or a pillar); you walk down the station stairs
+  if (G.sfx) G.sfx('close');
+  say(force ? '🚉 The track changed, so everybody got off at the station.' : '🚉 You got off at the sky station. Have fun exploring!', 'good');
+  return true;
+}
+// sit by the window in the middle car, moving with the train
+function seatTrain() {
+  const w = W(), t = K.train, q = G.skytrain.cars(t)[1], hx = q.dx * t.dir, hz = q.dy * t.dir, u = .03, v = .06;
+  w.x = q.gx + .5 + hx * u - hz * v; w.z = q.gy + .5 + hz * u + hx * v; w.y = q.h * G.EL * PXS + .02 + .1;
+  const want = Math.atan2(-hx, -hz);
+  let d = want - K.byaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  const turn = d * Math.min(1, (S.dt || 0) * 4); K.byaw += turn; w.yaw += turn;
+}
+function trainFrame(dt) {
+  const w = W();
+  if (K.mode === 'ride') {
+    const t = K.train;
+    if (!sky().includes(t)) { getOffTrain(true); return; }
+    const X = trainAt(t);
+    if (X >= 0 && X !== K.at) { K.at = K.last = X; t.wait = Math.max(t.wait, 4); if (G.sfx) G.sfx('ding'); say('🚉 Sky station! Press E or 🚉 Get off here, or stay on for the way back.', 'good'); }
+    else if (X < 0) K.at = -1;
+    seatTrain();
+  } else if (K.mode === 'wait') {
+    const X = K.stop, d = G.sky[X] === 2 ? Math.hypot(X % G.N + .5 - w.x, ((X / G.N) | 0) + .5 - w.z) : 99;
+    if (d > 2.2) { K.mode = null; say('🚶 You walked away from the sky station.', 'good'); return; }
+    const t = trainHere();
+    if (!t) K.hold = 0; else if (K.hold < 25) { K.hold += dt; t.wait = Math.max(t.wait, .3); } // the train waits for you (but not forever)
+    K.est = trainEta(X);
+    K.noTrain = K.est < 0 ? K.noTrain + dt : 0;
+    if (K.noTrain > 2) { K.mode = null; say('🚉 No sky trains come here any more. Build more 🚝 sky track!', 'bad'); }
+  }
+}
+
 // ---------- you in the road ----------
 // the lanes (road piece a -> b, how far along) you are standing in, the same lanes cars and buses drive in
 function lanes(x, z) {
@@ -225,12 +327,14 @@ G.on('frame', dt => {
   const w = W();
   if (!w || !w.on || (V() && V().room)) {
     if (S.mode) release();
+    if (K.mode) releaseTrain();
     if (w && S.tumble > 0) { S.tumble = 0; w.roll = 0; }
     showUI(); return;
   }
   if (S.inv > 0) S.inv -= dt;
   if (S.honkCool > 0) S.honkCool -= dt;
   if (S.tumble > 0) { tumbleStep(dt); showUI(); return; }
+  if (K.mode === 'ride' || K.mode === 'wait') { trainFrame(dt); if (K.mode === 'ride') { showUI(); return; } }
   if (S.mode === 'ride') {
     const b = S.bus;
     if (!buses().includes(b)) { getOff(true); say('🚌 The bus line changed, so everybody got off here.', 'bad'); }
@@ -262,19 +366,26 @@ G.on('ready', () => {
   const keyPan = G.keyPan;
   G.keyPan = dt => {
     const w = W();
-    if (!(v.active && w && w.on && !v.room && (S.mode === 'ride' || S.tumble > 0))) return keyPan(dt);
+    if (!(v.active && w && w.on && !v.room && (S.mode === 'ride' || K.mode === 'ride' || S.tumble > 0))) return keyPan(dt);
     if (S.tumble > 0) return;
     const k = G.keys, P = v.PITCH || 1.4;
     if (k.has('q') || k.has('arrowleft') || k.has('a')) w.yaw += dt * 1.8; if (k.has('arrowright') || k.has('d')) w.yaw -= dt * 1.8;
     if (k.has('r') || k.has('arrowup') || k.has('pageup') || k.has('w')) w.pitch = G.clamp(w.pitch + dt, -P, P);
     if (k.has('f') || k.has('arrowdown') || k.has('pagedown') || k.has('s')) w.pitch = G.clamp(w.pitch - dt, -P, P);
   };
-  const jump = v.jump; v.jump = () => (S.mode === 'ride' || S.tumble > 0) ? false : jump();
-  const walkAt = v.walkAt; v.walkAt = i => { const r = walkAt(i); if (r && S.mode) release(); if (r) S.mode = null; return r; };
+  const jump = v.jump; v.jump = () => (S.mode === 'ride' || K.mode === 'ride' || S.tumble > 0) ? false : jump();
+  const walkAt = v.walkAt; v.walkAt = i => { const r = walkAt(i); if (r && S.mode) release(); if (r && K.mode) releaseTrain(); if (r) S.mode = K.mode = null; return r; };
 });
 // E: wait for the bus / get on / get off (comes before the 🚪 door key in features/interiors.js)
 function action() {
   if (!walking() || S.tumble > 0) return false;
+  if (K.mode === 'ride') { getOffTrain(); return true; }
+  if (K.mode === 'wait') {
+    if (boardTrain()) return true;
+    const t = trainEta(K.stop);
+    say(t === Infinity ? '⏸️ Time is paused. Press ▶ so the train can come!' : t < 0 ? '🚈 The sky trains are starting up, one will come soon!' : `🚈 The sky train is coming in about ${Math.max(1, Math.ceil(t))} seconds.`, 'good');
+    return true;
+  }
   if (S.mode === 'ride') { getOff(); return true; }
   if (S.mode === 'wait') {
     if (board()) return true;
@@ -282,12 +393,13 @@ function action() {
     say(t === Infinity ? '⏸️ Time is paused. Press ▶ so the bus can come!' : t < 0 ? '🚌 The bus line is starting up, a bus will come soon!' : `🚌 The bus is coming in about ${Math.max(1, Math.ceil(t))} seconds.`, 'good');
     return true;
   }
-  const X = nearStop(); if (X < 0) return false;
+  const X = nearStop();
+  if (X < 0) { const Y = nearStation(); if (Y < 0) return false; waitForTrain(Y); return true; }
   waitForBus(X); return true;
 }
 G.on('key', e => {
   const w = W(); if (!w || !w.on || e.repeat || e.ctrlKey || e.metaKey || e.key.toLowerCase() !== 'e') return false;
-  const riding = S.mode === 'ride', ok = action() || riding;
+  const riding = S.mode === 'ride' || K.mode === 'ride', ok = action() || riding;
   if (ok && G.keys) G.keys.delete('e'); // so it doesn't also turn you
   return ok;
 });
@@ -310,6 +422,21 @@ G.on('mesh3d', (P, kind) => {
   put(-.04, 0, .008, .008, .01, H - .02, [235, 200, 60]);         // yellow pole to hold on to
 });
 
+// ---------- inside the sky train (drawn instead of the middle car you sit in) ----------
+G.on('mesh3d', (P, kind) => {
+  if (kind !== 'dynamic' || K.mode !== 'ride' || !K.train || !walking()) return;
+  const t = K.train, q = G.skytrain.cars(t)[1], x = q.gx + .5, z = q.gy + .5, y = q.h * G.EL * P.PX + .02, hh = 7.5 * P.PX * 1.4, along = Math.abs(q.dx) > 0;
+  const wall = [236, 240, 247], seatC = [60, 110, 190], glass = [150, 190, 235];
+  const put = (u, v, lu, lv, y0, h, c) => P.box(x + (along ? u : v), z + (along ? v : u), along ? lu : lv, along ? lv : lu, y + y0, h, c);
+  put(0, 0, .58, .26, 0, .01, [90, 92, 100]);                          // floor
+  put(0, 0, .58, .26, hh - .012, .012, wall);                           // roof
+  for (const v of [-.125, .125]) { put(0, v, .58, .01, 0, hh * .4, wall); put(0, v, .58, .008, hh * .4, hh * .6 - .012, glass); } // sides: wall, then window glass
+  for (const u of [-.285, .285]) put(u, 0, .01, .26, 0, hh, wall);      // the ends
+  for (const u of [-.24, -.08, .08, .24]) put(u, 0, .006, .26, 0, hh, wall); // window posts (thin: you look between them)
+  for (const u of [-.2, 0, .2]) for (const v of [-.09, .09]) { put(u, v, .08, .06, .01, .035, seatC); put(u - .035, v, .01, .06, .045, .05, seatC); }
+  put(0, 0, .008, .008, .01, hh - .02, [235, 200, 60]);                 // a pole to hold on to
+});
+
 // ---------- bus stops and buses on the walking map ----------
 G.on('walkMap', (c, at, sc) => {
   const N = G.N, net = G.transit; if (!net) return;
@@ -320,6 +447,11 @@ G.on('walkMap', (c, at, sc) => {
     c.fillStyle = '#2a7de1'; c.strokeStyle = '#fff'; c.lineWidth = 1.5;
     c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.stroke();
     if (r >= 6) { c.fillStyle = '#fff'; c.font = `bold ${Math.round(r)}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('B', x, y + .5); }
+  }
+  for (const i of (G.skytrain && G.skytrain.stations) || []) { // 🚉 sky stations (white and blue)
+    const [x, y] = at(i % N + .5, ((i / N) | 0) + .5);
+    if (x < -10 || y < -10 || x > 2000 || y > 2000) continue;
+    c.fillStyle = '#e8f1ff'; c.strokeStyle = '#2a7de1'; c.lineWidth = 1.5; c.fillRect(x - r, y - r, r * 2, r * 2); c.strokeRect(x - r, y - r, r * 2, r * 2);
   }
   for (const b of buses()) {
     const p = busPos(b), [x, y] = at(p.x, p.z);
@@ -339,10 +471,11 @@ function buildUI() {
       white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
     #v3busmsg[hidden] { display: none; }`;
   document.head.appendChild(st);
-  const btn = document.createElement('button'); btn.id = 'v3bus'; btn.hidden = true; btn.title = 'Bus (E)';
+  const btn = document.createElement('button'); btn.id = 'v3bus'; btn.hidden = true; btn.title = 'Bus / sky train (E)';
   document.body.appendChild(btn);
   btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation();
-    if (S.mode === 'wait' && !buses().some(o => busAt(o) === S.stop)) { S.mode = null; say('✋ You stopped waiting for the bus.', 'good'); } else action(); });
+    if (S.mode === 'wait' && !buses().some(o => busAt(o) === S.stop)) { S.mode = null; say('✋ You stopped waiting for the bus.', 'good'); }
+    else if (K.mode === 'wait' && !trainHere()) { K.mode = null; say('✋ You stopped waiting for the sky train.', 'good'); } else action(); });
   const msg = document.createElement('div'); msg.id = 'v3busmsg'; msg.className = 'panel'; msg.hidden = true;
   document.body.appendChild(msg);
   ui = { btn, msg, label: '', text: '' };
@@ -351,13 +484,20 @@ function showUI() {
   const w = W(), on = walking() && S.tumble <= 0;
   if (!ui) { if (!on) return; buildUI(); }
   let label = '', text = '';
-  if (on && S.mode === 'ride') {
+  if (on && K.mode === 'ride') {
+    if (trainAt(K.train) >= 0) { label = '<b>🚉</b>Get off here'; text = '🚉 Sky station! Get off here (E), or stay on.'; }
+    else text = '🚈 Riding the sky train... next station coming up';
+  } else if (on && K.mode === 'wait') {
+    if (trainHere()) { label = '<b>🚈</b>Get on'; text = '🚈 The sky train is here! Get on (E)'; }
+    else { label = '<b>✋</b>Stop waiting'; text = K.est === Infinity ? '⏸️ Time is paused, press ▶ so the train can come' : K.est < 0 ? '🚈 The sky trains are starting up...' : `🚈 Sky train coming... about ${Math.max(1, Math.ceil(K.est))}s`; }
+  } else if (on && S.mode === 'ride') {
     if (busAt(S.bus) >= 0) { label = '<b>🚏</b>Get off here'; text = '🚏 Bus stop! Get off here (E), or stay on.'; }
     else text = '🚌 Riding the bus... next stop coming up';
   } else if (on && S.mode === 'wait') {
     if (buses().some(o => busAt(o) === S.stop)) { label = '<b>🚌</b>Get on'; text = '🚌 The bus is here! Get on (E)'; }
     else { label = '<b>✋</b>Stop waiting'; text = S.est === Infinity ? '⏸️ Time is paused, press ▶ so the bus can come' : S.est < 0 ? '🚌 The bus line is starting up...' : `🚌 Bus coming... about ${Math.max(1, Math.ceil(S.est))}s`; }
   } else if (on && nearStop() >= 0) label = '<b>🚏</b>Wait for the bus';
+  else if (on && nearStation() >= 0) label = '<b>🚈</b>Sky train';
   if (label !== ui.label) { ui.label = label; ui.btn.innerHTML = label; }
   ui.btn.hidden = !label;
   if (text !== ui.text) { ui.text = text; ui.msg.textContent = text; }
@@ -365,5 +505,5 @@ function showUI() {
   void w;
 }
 
-G.walkmore = { state: S, action, nearStop, waitForBus, board, getOff, lanes, sidewalkSpot, busAt, busPos, eta, TUMBLE, SAFE };
+G.walkmore = { state: S, sky: K, nearStation, waitForTrain, boardTrain, getOffTrain, trainAt, trainEta, action, nearStop, waitForBus, board, getOff, lanes, sidewalkSpot, busAt, busPos, eta, TUMBLE, SAFE };
 })();

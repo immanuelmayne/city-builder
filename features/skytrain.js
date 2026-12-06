@@ -406,6 +406,7 @@ G.on('mesh3d', (P, kind) => {
     }
   } else if (kind === 'dynamic') {
     for (const t of trains) cars(t, t.s).forEach((q, w) => {
+      if (t.rider && w === 1) return; // the car you ride in is drawn from inside (features/walkmore.js)
       const x = q.gx + .5, z = q.gy + .5, y = q.h * G.EL * PX + .02, along = Math.abs(q.dx) > 0;
       const len = .58, wid = .26, hh = (w === 0 ? 8.5 : 7.5) * PX * 1.4, body = w === 0 || w === CARS - 1 ? [228, 236, 248] : [242, 244, 248];
       P.box(x, z, along ? len : wid, along ? wid : len, y, hh, body);

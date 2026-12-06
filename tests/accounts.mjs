@@ -316,54 +316,88 @@ ok(src.errors.length === 0 && dst.errors.length === 0 && src2.errors.length === 
     'Sign in page: type your name + paste a sign-in code from another device');
   await SA.press('back');
   const t1 = (await SA.create({ name: 'Tia', avatar: '🐼', color: '#3ee0c5' })).acct;
+  await SA.create({ name: 'Leo', avatar: '🦁', color: '#ff9f43', code: '8642' });
+  SA.show(); p = SA.page();
+  ok(!/Tia|Leo/.test(p.html) && !/data-act="pick"/.test(p.html) && !/acGrid|acCard/.test(p.html), 'start page never lists the saved accounts');
+  const jUp = p.html.indexOf('data-act="new">✨ Sign up'), jIn = p.html.indexOf('data-act="signin">🔑 Sign in'), jGuest = p.html.indexOf('data-act="guest">🎮 Play as guest');
+  ok(jUp > 0 && jIn > jUp && jGuest > jIn, 'with accounts saved: still just Sign up, Sign in under it, then guest');
   await SA.press('signin'); p = SA.page();
-  ok(p.html.includes(`data-act="pick" data-id="${t1.id}"`), 'Sign in page lists the accounts saved on this device');
-  await SA.press('pick', { id: t1.id });
-  ok(S.G.acct && S.G.acct.id === t1.id && SA.page().hidden, 'tapping a saved account signs in');
+  ok(!/Tia|Leo/.test(p.html) && !/data-act="pick"/.test(p.html) && !/acGrid|acCard/.test(p.html), 'Sign in page does not list the saved accounts');
+  ok(/id="acSName"[^>]*autocomplete="off"/.test(p.html), 'name box: just typing, no autocomplete');
+  r = await SA.signInByName('tia');
+  ok(r.acct && S.G.acct.id === t1.id, 'sign in by typing the name');
   SA.signOut();
+  r = await SA.signInByName('Leo', '');
+  ok(r.error === 'code' && !S.G.acct, 'typed name with a secret code asks for the code');
+  r = await SA.signInByName('Leo', '8642');
+  ok(r.acct && S.G.acct.name === 'Leo', 'sign in by typing name + secret code');
+  SA.signOut();
+  ok(SA.inbox().length === 0 && SA.unread() === 0, 'guests have no inbox');
 
-  // ---------- 🔔 notifications are kept per account; unread count on the corner badge ----------
+  // ---------- 📬 Inbox: account messages only (not game toasts); unread count on the corner badge ----------
   const u1 = (await SA.create({ name: 'Uma', avatar: '🦊', color: '#ff9f43', code: '2468' })).acct;
   const u2 = (await SA.create({ name: 'Vic', avatar: '🐶', color: '#5ec8ff' })).acct;
   await SA.signIn(u1.id, '2468');
+  let n = SA.inbox();
+  ok(n.length === 2 && n[0].s === '✨ Welcome to City Builder' && n[1].s === '🔑 Your sign-in code', `sign up sends welcome + sign-in code messages (${n.map(x => x.s)})`);
+  ok(n.every(m => m.f === 'City Builder Team' && !m.r && m.t > 0), 'from the City Builder Team, unread, with a time');
+  ok(/sign-in code/.test(n[0].b) && /Sign in/.test(n[0].b), 'welcome message explains the sign-in code');
+  ok(!/#acct=/.test(S.store.get(S.G.key('city-builder-inbox'))), 'the stored code message holds no code (made fresh when opened)');
   S.G.toast('🏆 Badge unlocked: First road!', 'good');
-  S.G.toast('📰 News: a park opened', '');
-  S.G.toast('📰 News: a park opened', ''); // the same again right away: kept once
-  S.G.fail('🚫 You can\'t build there'); // mistakes are not notifications
-  let n = SA.notes();
-  ok(n.length === 2 && n[0].m === '📰 News: a park opened' && n[1].k === 'good', `toasts saved as notifications, newest first (${n.length})`);
+  S.G.toast(`👋 Hi ${u1.avatar} Uma!`, 'good');
+  S.G.fail('🚫 You can\'t build there');
+  ok(SA.inbox().length === 2 && !SA.inbox().some(m => /Badge unlocked|build there|Hi 🦊/.test(m.s + m.b)), 'game toasts and greetings do not go into the inbox');
   ok(SA.unread() === 2, 'two unread');
   ok(/class="acDot"[^>]*>2</.test(S.G.$('acctBadge').innerHTML), 'unread count on the corner badge');
   ok(S.G.$('top').children[0].id === 'acctBadge', 'badge is the first thing in the top bar (top-left corner)');
   await SA.signIn(u2.id);
-  ok(SA.notes().length === 0 && SA.unread() === 0 && !/acDot/.test(S.G.$('acctBadge').innerHTML), "Vic doesn't see Uma's notifications");
-  for (let k = 0; k < 40; k++) S.G.toast('🎉 Event ' + k, 'good');
-  ok(SA.notes().length === 30 && SA.notes()[0].m === '🎉 Event 39', 'notifications capped at 30, newest kept');
+  ok(SA.inbox().length === 2 && SA.inbox().every(m => !/Uma/.test(m.b)), "Vic has his own inbox, not Uma's");
+  for (let k = 0; k < 60; k++) await SA.sendCode();
+  ok(SA.inbox().length === 50 && SA.inbox()[0].s === '🔑 Your sign-in code', 'inbox capped at 50, newest first');
+  ok(SA.deleteMail(SA.inbox()[0].id) && SA.inbox().length === 49, 'a message can be deleted');
   SA.signOut();
   await SA.signIn(u1.id, '2468');
-  ok(SA.notes().length === 2 && SA.unread() === 2, "Uma's notifications are still hers");
+  ok(SA.inbox().length === 2 && SA.unread() === 2, "Uma's messages are still hers");
+  r = await SA.update(u1.id, { name: 'Uma Star' }, '2468');
+  ok(SA.inbox()[0].s === '✏️ Account changed' && /Uma Star/.test(SA.inbox()[0].b), 'editing the name sends "Account changed"');
+  r = await SA.update(u1.id, { code: '1357' }, '2468');
+  ok(SA.inbox()[0].s === '🔒 Secret code changed', 'changing the secret code sends "Secret code changed"');
+  r = await SA.update(u1.id, { name: 'Uma', code: '2468' }, '1357');
+  ok(SA.inbox().slice(0, 2).map(m => m.s).sort().join() === '✏️ Account changed,🔒 Secret code changed', 'both changes: both messages');
+  for (const m of SA.inbox().slice(0, 4)) SA.deleteMail(m.id);
+  ok(SA.inbox().length === 2, 'the change messages deleted');
 
-  // ---------- 👤 My account: the sign-in code needs the secret code first ----------
+  // ---------- 👤 My account: the inbox, and the sign-in code needs the secret code first ----------
   let shown = ''; const realModal = S.G.ui.modal;
   S.G.ui.modal = (id, title, html) => { if (id === 'acct') shown = title + html; return realModal(id, title, html); };
   SA.openMenu();
-  ok(/👤 My account/.test(shown) && /🔑 Your sign-in code/.test(shown) && /🔔 Notifications/.test(shown), 'My account shows the sign-in code and notifications parts');
-  ok(/acRevealCode/.test(shown) && !/acMoveTxt/.test(shown), 'account with a secret code: code box first, sign-in code hidden');
-  ok(/Badge unlocked: First road/.test(shown) && /class="new good"/.test(shown), 'notifications listed, new ones marked');
-  ok(SA.unread() === 0 && !/acDot/.test(S.G.$('acctBadge').innerHTML), 'opening My account marks them read');
+  ok(/👤 My account/.test(shown) && /📬 Inbox/.test(shown) && /Send me my sign-in code/.test(shown) && !/Notifications/.test(shown), 'My account shows the inbox and "Send me my sign-in code"');
+  ok(/<li class="un">/.test(shown) && /Welcome to City Builder/.test(shown) && /City Builder Team/.test(shown) && /data-a="delmail"/.test(shown), 'inbox list: sender, subject, unread in bold, delete');
+  ok(SA.unread() === 2, 'opening My account alone does not mark messages read');
+  const welcome = SA.inbox().find(m => m.k === 'welcome'), codeMail = SA.inbox().find(m => m.k === 'code');
+  SA.openMail(welcome.id);
+  ok(/← Inbox/.test(shown) && /acBody/.test(shown) && /Hi Uma/.test(shown) && SA.unread() === 1, 'tapping a message opens it and marks it read');
+  ok(/class="acDot"[^>]*>1</.test(S.G.$('acctBadge').innerHTML), 'badge count goes down');
+  SA.openMail(codeMail.id); await new Promise(res => setTimeout(res, 20));
+  ok(/acRevealCode/.test(shown) && !/acMoveTxt/.test(shown) && !/#acct=/.test(shown), 'account with a secret code: the code message asks for it first, code hidden');
   r = await SA.revealCode('1111');
   ok(r.error && !r.url && !/acMoveTxt/.test(shown), 'wrong secret code: sign-in code not shown');
   r = await SA.revealCode('2468');
   ok(r.url && r.url.includes('#acct=') && /acMoveTxt/.test(shown) && /data-a="copy"/.test(shown) && /data-a="email"/.test(shown),
-    'right secret code: sign-in code shown with Copy and Email');
-  ok(/🔑 Sign in → paste this code/.test(shown), 'says how to use it on the other device');
+    'right secret code: sign-in code shown in the message with Copy and Email');
+  ok(/Sign in/.test(shown) && /Paste the code/.test(shown), 'says how to use it on the other device');
   const mail = SA.mailLink(u1, 'hi', r.url);
   ok(mail.startsWith('mailto:?subject=') && mail.includes(encodeURIComponent(r.url)), '✉️ email button opens a mailto: with the sign-in link (no address stored)');
   const umaCode = r.url;
+  SA.openMenu();
+  r = await SA.sendCode('0000');
+  ok(r.error && SA.inbox().filter(m => m.k === 'code').length === 1, 'Send me my sign-in code: wrong secret code sends nothing');
+  r = await SA.sendCodeUi('2468');
+  ok(r.mail && SA.inbox()[0].k === 'code' && SA.inbox()[0].r && /acMoveTxt/.test(shown), 'Send me my sign-in code: with the secret code it arrives and opens');
   SA.signOut();
   await SA.signIn(u2.id);
-  shown = ''; SA.openMenu(); await new Promise(res => setTimeout(res, 20));
-  ok(/acMoveTxt/.test(shown) && !/acRevealCode/.test(shown), 'account with no secret code: sign-in code shown right away');
+  shown = ''; SA.openMenu(); SA.openMail(SA.inbox().find(m => m.k === 'code').id); await new Promise(res => setTimeout(res, 20));
+  ok(/acMoveTxt/.test(shown) && !/acRevealCode/.test(shown), 'account with no secret code: the code message shows the code right away');
   SA.signOut();
   S.G.ui.modal = realModal;
 
@@ -377,12 +411,12 @@ ok(src.errors.length === 0 && dst.errors.length === 0 && src2.errors.length === 
   ok(r.error && !F.G.acct && FA.list().length === 0, 'pasted code + wrong secret code: not signed in');
   r = await FA.signInWithCode(umaCode, '2468');
   ok(r.acct && F.G.acct && F.G.acct.name === 'Uma' && FA.list().length === 1, 'pasted sign-in code + secret code signs in on the new device');
-  ok(FA.notes().length === 2, 'notifications came along');
+  ok(FA.inbox()[0].s === '🔐 New sign-in' && FA.inbox().some(m => m.k === 'welcome'), 'inbox came along + a "New sign-in" message');
   FA.signOut();
   await FA.press('signin'); F.G.accounts.page();
   await FA.bringIn(umaCode.slice(umaCode.indexOf('#acct=') + 6));
   ok(FA.page().view === 'bring' && /Bring Uma here/.test(FA.page().html) && /acCodeIn/.test(FA.page().html), 'paste on the Sign in page asks for the secret code');
-  ok(S.errors.length === 0 && F.errors.length === 0, 'no errors (sign up / sign in / notifications)' + [...S.errors, ...F.errors].join('\n'));
+  ok(S.errors.length === 0 && F.errors.length === 0, 'no errors (sign up / sign in / inbox)' + [...S.errors, ...F.errors].join('\n'));
 }
 
 ok(errors.length === 0, 'no errors' + (errors.length ? ': ' + errors.join('\n') : ''));

@@ -101,6 +101,13 @@ ok(dyn() > 0 && noNaN(), 'the car you drive draws');
 ok(press('e') && !B.driving(), 'E gets you out');
 ok(G.map[car.t].b === 'road', 'the car is parked on a road again: tile ' + car.t);
 ok(G.money === m1, 'driving costs nothing');
+// stop walking while driving (G / Esc / V): the car stays where you drove it, it does not jump back
+ok(press('e') && !!B.driving(), 'back in the car');
+G.keys.add('w'); for (let k = 0; k < 20; k++) { G.time += .05; G.keyPan(.05); } G.keys.delete('w');
+const myCar = B.inv().cars[0], endX = walk.x, endZ = walk.z, tBefore = myCar.t; // (car above is from before the save/load)
+V.walkStop(); G.keyPan(.05);
+ok(!B.driving() && myCar.t === Math.floor(endZ) * G.N + Math.floor(endX) && Math.abs(myCar.t % G.N + myCar.fx - endX) < 1e-6, `car parked where you stopped walking (tile ${tBefore} -> ${myCar.t})`);
+V.walkAt(myCar.t); tick(2);
 
 // ---------- the shop pop-up inside the shops ----------
 const bPet = G.idx(c - 3, y0), bCar = G.idx(c + 3, y0);
@@ -129,6 +136,13 @@ I.leave(true);
 // ---------- 🎒 My stuff ----------
 B.toggleStuff(); ok(!G.$('mystuff').hidden, 'the My stuff panel opens'); B.toggleStuff();
 ok(B.wear('hat') && e2.worn.hat === 0 && B.wear('hat') && B.inv().worn.hat === 1, 'take off and put on the hat');
+// what you wear shows while walking: the hat brim at the top of your view, sunglasses tint it
+G.money += 200; if (!B.inv().items.sunglasses) B.buy('sunglasses'); B.inv().worn.sunglasses = 1; B.inv().worn.hat = 1;
+if (!walk.on) V.walkAt(myCar.t); tick(1);
+let fx = G.$('wearFx'); ok(fx && !fx.hidden && !fx.brimEl.hidden && !fx.shadesEl.hidden, 'hat and sunglasses show while walking');
+B.wear('hat'); tick(1); ok(fx.brimEl.hidden && !fx.shadesEl.hidden, 'taking the hat off hides the brim');
+V.walkStop(); tick(1); ok(fx.hidden, 'nothing over the view from the sky');
+B.wear('hat');
 const cookies = B.inv().items.cookie; ok(B.eat('cookie') && B.inv().items.cookie === cookies - 1, 'eat a cookie');
 ok(!B.eat('cookie'), 'cannot eat what you do not have');
 

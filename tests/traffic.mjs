@@ -61,6 +61,12 @@ ok(after < before * .95, `transit reduces congestion ${before.toFixed(1)} -> ${a
 for (const ty of ['busstop', 'subway', 'trainstation', 'rail']) ok(G.buildings[ty].upkeep === 0, ty + ' has no upkeep');
 for (let k = 0; k < 200; k++) G.emit('frame', .05);
 ok(G.transit.vehicles().buses.length >= 1, 'a bus is running');
+{ // a parade (a ghost with no owner) in front of a bus blocks it; the bus's own ghost does not
+  const bus = G.transit.vehicles().buses[0], q = T.busSeg(bus), pg = Math.min(.99, q[2] + .3);
+  const add = a => { a(q[0], q[1], pg, .1); };
+  G.on('trafficGhosts', add); G.emit('frame', .001); G.off('trafficGhosts', add);
+  ok(T.carAhead(q[0], q[1], pg - .35, .52, bus), 'bus waits for a parade');
+}
 G.overlay = 'transit'; G.draw(.05); G.overlay = '';
 
 // ---------- rail ----------

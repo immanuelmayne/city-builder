@@ -369,9 +369,9 @@ M.openLook = () => M.openBig({ hint: 'Tap anything to see what it is, tap it aga
 // ---------- the small corner minimap (flat view and 3D sky view) ----------
 let mini = null, miniCv = null, miniT = 0, miniOn = null, miniDrag = false;
 const MW = 184; // css width; the city is a diamond like the flat view
-const prefKey = 'cityBuilder.minimap';
+const prefKey = () => (G.key ? G.key('cityBuilder.minimap') : 'cityBuilder.minimap'); // each account has its own choice
 function wantMini() {
-  if (miniOn === null) { let v = null; try { v = localStorage.getItem(prefKey); } catch (e) { /* private mode */ } miniOn = v === null ? innerWidth >= 900 : v === '1'; }
+  if (miniOn === null) { let v = null; try { v = localStorage.getItem(prefKey()); } catch (e) { /* private mode */ } miniOn = v === null ? innerWidth >= 900 : v === '1'; }
   return miniOn;
 }
 function buildMini() {
@@ -394,7 +394,7 @@ function buildMini() {
 }
 M.toggleMini = on => {
   miniOn = on === undefined ? !wantMini() : !!on;
-  try { localStorage.setItem(prefKey, miniOn ? '1' : '0'); } catch (e) { /* private mode */ }
+  try { localStorage.setItem(prefKey(), miniOn ? '1' : '0'); } catch (e) { /* private mode */ }
   if (miniBtn) miniBtn.classList.toggle('on', miniOn);
   updateMini();
 };
@@ -432,6 +432,8 @@ function drawMini2() {
 }
 let miniBtn = null, photo = false;
 G.on('ready', () => { miniBtn = G.ui.topButton('🗺️', 'Minimap: see everything in your city (M for the big map)', () => M.toggleMini()); miniBtn.classList.toggle('on', wantMini()); });
+// another player signed in: read their own minimap choice
+G.on('account', () => { miniOn = null; if (miniBtn) miniBtn.classList.toggle('on', wantMini()); updateMini(); });
 G.on('frame', dt => {
   const show = miniShouldShow();
   if (!mini ? show : mini.hidden === show) updateMini();

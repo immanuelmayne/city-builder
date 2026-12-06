@@ -40,6 +40,11 @@ G.loadData(d); flush();
 G.recompute();
 if (G.N !== before.N || G.day !== before.day) fail('save/load lost the map or date');
 if (Math.abs(G.S.pop - before.pop) > before.pop * .02 + 5) fail(`save/load changed population ${before.pop} -> ${G.S.pop}`);
+// a save zoomed out past today's floor opens at the floor, not speck-small
+G.loadData(Object.assign({}, d, { cam: { x: 0, y: 0, z: .01 } })); flush();
+if (G.cam.z < G.minZoom() - 1e-9) fail(`old zoom not clamped on load: ${G.cam.z}`);
+G.cam.z = .01; G.resize();
+if (G.cam.z < G.minZoom() - 1e-9) fail('zoom not clamped on resize');
 runDays(G, 60);
 
 // many cities: a new city keeps the old one, and either can be opened again
@@ -63,6 +68,10 @@ for (const type of Object.keys(G.mapGenerators)) {
 flush();
 if (errors.length) fail(`${errors.length} error(s) logged`);
 // rude city names are refused
-for (const n of ['Poopy', 'p00py town', 'P.O.O.P', 'Fart City', 'pee land']) if (!G.badName(n)) fail('name should be refused: ' + n);
-for (const n of ['New Immaniville', 'Pool Town', 'Buttonwood', 'Shell Beach', 'Essex']) if (G.badName(n)) fail('name should be fine: ' + n);
+for (const n of ['Poopy', 'p00py town', 'P.O.O.P', 'Fart City', 'pee land', 'f u c k', 'fu ck', 'Sh1t Town', 'Bullshit', 'sc unt', '5h!t', 'Fuuuck', 'Poo-Poo', 'Scunthorpefuck', 'N4zi', 'Twat'])
+  if (!G.badName(n)) fail('name should be refused: ' + n);
+// real names and places that only hide a rude part must still be allowed (kids could not sign up)
+for (const n of ['New Immaniville', 'Pool Town', 'Buttonwood', 'Shell Beach', 'Essex', 'Dickens', 'Cassandra', 'Scunthorpe', 'Sussex', 'Hancock', 'Matsushita',
+  'Assunta', 'Shitake', 'Shiitake', 'Harshit', 'Kshitij', 'Akshita', 'Yamashita', 'Fukuoka', 'Saltwater Bay', 'Fish It', 'Farthing', 'Scrapbook', 'Penistone', 'Nazir', 'Cockburn'])
+  if (G.badName(n)) fail('name should be fine: ' + n);
 console.log(`OK  pop=${before.pop} tools=${G.tools.length} buildings=${Object.keys(G.buildings).length} overlays=${G.overlays.length} maps=${Object.keys(G.mapGenerators).join(',')}`);

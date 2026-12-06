@@ -136,7 +136,12 @@ function decorate(rm) {
 }
 function buildExtra(rm) {
   const M = G.view3d.mesh, { d, kind } = rm;
-  if (kind === 'home') { M.box(.95, .045, .08, .08, 0, .17, [235, 240, 245]); M.box(.95, .045, .07, .07, .004, .16, [250, 250, 255]); }
+  if (kind === 'home') { // the fridge: a hollow box open at the front, so the door (drawExtra) shows the food when it swings open
+    const W = [235, 240, 245];
+    M.box(.95, .008, .08, .006, 0, .17, W); M.box(.913, .045, .006, .08, 0, .17, W); M.box(.987, .045, .006, .08, 0, .17, W); // back, sides
+    M.box(.95, .045, .08, .08, 0, .006, W); M.box(.95, .045, .08, .08, .164, .006, W); // floor, top
+    M.box(.95, .013, .068, .002, .006, .158, [250, 250, 255]); // bright inside
+  }
   if (kind === 'factory') { M.box(.6, d * .6 + .17, .05, .05, 0, .075, [70, 70, 80]); M.box(.6, d * .6 + .17, .056, .056, .07, .006, [240, 190, 40]); }
 }
 // moves the room's own animals and machines (pauses, jumps, feeding)
@@ -271,7 +276,7 @@ function buildUI() {
   const st = document.createElement('style');
   st.textContent = `#v3use { position: fixed; right: calc(234px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
     border-radius: 50%; font-size: 13px; line-height: 1.1; font-weight: 700; padding: 0; background: rgba(18,24,38,.7); border: 2px solid rgba(120,220,140,.9); z-index: 3; touch-action: none; }
-    @media (max-width: 600px) { #v3use { right: calc(16px + env(safe-area-inset-right, 0px)); } }
+    @media (max-width: 600px) { #v3use { right: calc(72px + env(safe-area-inset-right, 0px)); } }
     #v3use b { display: block; font-size: 26px; } #v3use[hidden] { display: none; } #v3use:active { background: rgba(120,220,140,.9); color: #1b1b1b; }
     #v3act { position: fixed; left: 50%; bottom: calc(220px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 3; padding: 7px 16px; font-size: 16px; font-weight: 700;
       white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

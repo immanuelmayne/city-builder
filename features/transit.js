@@ -296,12 +296,13 @@ function updateTransit(dt) {
   // buses don't drive into the car in front of them (cars already wait behind buses)
   const T = G.traffic, busInWay = (b, ns) => {
     if (!T || !T.busSeg || !T.carAhead) return false;
-    const s = G.clamp(ns, 0, b.path.length - 1), q = T.busSeg(Object.assign({}, b, { s }));
+    // look from where the bus is now to past where it would end up, so a fast step can't jump over a slow car
+    const s = G.clamp(b.s, 0, b.path.length - 1), gap = .52 + Math.abs(G.clamp(ns, 0, b.path.length - 1) - s), q = T.busSeg(b);
     if (!q) return false;
-    if (T.carAhead(q[0], q[1], q[2] - .05, .52, b)) return true;
+    if (T.carAhead(q[0], q[1], q[2] - .05, gap, b)) return true;
     // and not into someone just round the corner on the next piece of road (a person standing in the road, a car)
     const k = G.clamp(Math.floor(s), 0, b.path.length - 2), nx = b.dir > 0 ? b.path[k + 2] : b.path[k - 1];
-    return nx !== undefined && T.carAhead(q[1], nx, q[2] - 1.05, .52, b);
+    return nx !== undefined && T.carAhead(q[1], nx, q[2] - 1.05, gap, b);
   };
   buses = buses.filter(b => move(b, 1.6 / (1 + Math.max(0, ((cong && cong[b.path[Math.floor(b.s)]]) || 0) - .6)), isRoad, busInWay));
   // trains don't run into each other where their tracks are shared

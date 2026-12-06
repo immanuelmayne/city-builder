@@ -23,6 +23,22 @@ const plain = await A.G.share.encode(orig); A.window.CompressionStream = CS;
 if (plain[0] !== 'j') fail('fallback packing not used');
 const back2 = await A.G.share.decode(plain); delete back2.id;
 if (JSON.stringify(back2) !== JSON.stringify(orig)) fail('plain round trip changed the city');
+// a friend whose browser has no DecompressionStream can still open a packed link (built-in inflate)
+const DS = A.window.DecompressionStream; delete A.window.DecompressionStream;
+const back3 = await A.G.share.decode(code); delete back3.id;
+const zl = await import('node:zlib');
+const gz = 'g' + zl.gzipSync(Buffer.from(JSON.stringify(orig))).toString('base64url');
+const back4 = await A.G.share.decode(gz); delete back4.id;
+A.window.DecompressionStream = DS;
+if (JSON.stringify(back3) !== JSON.stringify(orig) || JSON.stringify(back4) !== JSON.stringify(orig)) fail('fallback inflate changed the city');
+// a tiny link that unpacks to a huge pile of data is refused (stream and fallback) instead of filling the memory
+{ const bomb = 'z' + zl.deflateRawSync(Buffer.alloc(40 << 20, 32)).toString('base64url');
+  for (const off of [false, true]) {
+    if (off) delete A.window.DecompressionStream;
+    let ok = false; try { await A.G.share.unpack(bomb); ok = true; } catch (e) { }
+    A.window.DecompressionStream = DS;
+    if (ok) fail('decompression bomb accepted' + (off ? ' (fallback)' : ''));
+  } }
 // broken links are refused, and no HTML gets through in names
 for (const bad of ['', 'z', 'zAAAA', 'j!!', 'jAAAA', 'q' + code.slice(1), code.slice(0, code.length >> 1)]) {
   let ok = false; try { await A.G.share.decode(bad); ok = true; } catch (e) { }

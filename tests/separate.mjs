@@ -108,6 +108,28 @@ ok(JSON.stringify([...store.entries()]) === snap, 'nothing written in view-only 
   if (B.errors.length) { fails++; console.error(B.errors.slice(0, 3).join('\n')); }
 }
 
+// ---------- a full device: the challenge list can't be written -> nothing is stranded, it tries again later ----------
+{
+  const B = boot(); B.flush(); const H = B.G, st = B.store, lsx = B.window.localStorage, set = lsx.setItem;
+  H.newCity({ name: 'Realville', seed: 1, size: 32 }); B.flush(); const real = H.cityId;
+  H.scenarios.start('island'); B.flush(); const r1 = H.cityId, r1Data = st.get(H.runKey(r1));
+  H.playing = false; H.cityId = null;
+  const list = JSON.parse(st.get(H.CITIES_KEY));
+  st.set(H.cityKey(r1), r1Data); st.delete(H.runKey(r1)); list.push({ id: r1, name: 'Island', pop: 10, day: 100, money: 1, N: 48, scn: true, t: Date.now() });
+  st.set(H.CITIES_KEY, JSON.stringify(list)); st.delete(H.RUNS_KEY); st.delete(H.RUNS_MOVED_KEY);
+  lsx.setItem = (k, v) => { if (k === H.RUNS_KEY) throw new Error('QuotaExceededError'); return set(k, v); };
+  H.cities();
+  ok(st.get(H.cityKey(r1)) === r1Data && !st.has(H.runKey(r1)) && JSON.parse(st.get(H.CITIES_KEY)).some(c => c.id === r1) && !st.get(H.RUNS_MOVED_KEY),
+    'no room for the challenge list: the run stays in the city list with its data');
+  // saving a challenge whose list entry can't be written says so
+  H.scenarios.openRun(r1); B.flush(); ok(H.isRun(), 'a challenge is open');
+  H.cityId = 'newrun1'; ok(H.save() === false, 'a challenge save that could not be listed reports failure');
+  lsx.setItem = set; H.playing = false; H.cityId = null; st.delete(H.runKey('newrun1'));
+  ok(H.cities().length === 1 && H.cities()[0].id === real && H.runs().some(r => r.id === r1) && st.get(H.runKey(r1)) && !st.has(H.cityKey(r1)),
+    'with room again the run moves to the challenge list');
+  if (B.errors.length) { fails++; console.error(B.errors.slice(0, 3).join('\n')); }
+}
+
 // ---------- per account ----------
 {
   const B = boot(); B.flush(); const H = B.G, A = H.accounts;

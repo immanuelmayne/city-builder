@@ -171,7 +171,27 @@ function petStep(dt) {
     pp.an = Math.atan2(dz, dx);
   }
 }
-G.on('frame', dt => { lastFrame = dt; petStep(dt); updateDriveBtn(); });
+G.on('frame', dt => { lastFrame = dt; petStep(dt); updateDriveBtn(); updateWear(); });
+// what you wear, seen from your own eyes while walking: the top hat's brim at the top of the view, sunglasses tint it
+let wearFx = null;
+function updateWear() {
+  const e = G.ext && G.ext.buy, on = walking() && e && e.worn, hat = !!(on && e.worn.hat), sun = !!(on && e.worn.sunglasses);
+  if (!wearFx) {
+    if (!hat && !sun) return;
+    const css = document.createElement('style');
+    css.textContent = '#wearFx { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }' +
+      '#wearFx .brim { position: absolute; left: -15%; right: -15%; top: -16vh; height: 24vh; border-radius: 0 0 50% 50%; background: #18181d; box-shadow: 0 2px 10px rgba(0,0,0,.4); }' +
+      '#wearFx .shades { position: absolute; inset: 0; background: rgba(15,25,45,.3); box-shadow: inset 0 0 12vmin rgba(0,0,0,.55); }' +
+      '#wearFx [hidden] { display: none; }';
+    document.head.appendChild(css);
+    wearFx = document.createElement('div'); wearFx.id = 'wearFx';
+    wearFx.innerHTML = '<div class="shades"></div><div class="brim"></div>';
+    const cv = document.getElementById('c'); // right over the game picture, under every button and panel
+    if (cv && cv.insertAdjacentElement) cv.insertAdjacentElement('afterend', wearFx); else document.body.appendChild(wearFx);
+    wearFx.brimEl = wearFx.querySelector('.brim'); wearFx.shadesEl = wearFx.querySelector('.shades');
+  }
+  wearFx.hidden = !hat && !sun; wearFx.brimEl.hidden = !hat; wearFx.shadesEl.hidden = !sun;
+}
 
 // ---------- drawing in 3D ----------
 G.on('mesh3d', (P, kind) => {
@@ -216,10 +236,11 @@ function stopDrive(quiet) {
   if (!drv) return false;
   const c = drv; drv = null; speed = 0;
   const w = W(), N = G.N;
-  if (w && w.on) { // park it where you are, on the road, then step out beside it
+  if (w && Number.isFinite(w.x) && Number.isFinite(w.z)) { // park it where you are, on the road, then step out beside it
+    // (also when walking already stopped - G, Esc or V - where you were is still kept in w)
     const x = clamp(w.x, .01, N - .01), z = clamp(w.z, .01, N - .01), t = Math.floor(z) * N + Math.floor(x);
     c.t = t; c.fx = x - Math.floor(x); c.fz = z - Math.floor(z); c.an = Math.atan2(-Math.cos(w.yaw), -Math.sin(w.yaw));
-    w.x += Math.cos(c.an + Math.PI / 2) * .22; w.z += Math.sin(c.an + Math.PI / 2) * .22;
+    if (w.on) { w.x += Math.cos(c.an + Math.PI / 2) * .22; w.z += Math.sin(c.an + Math.PI / 2) * .22; }
   }
   if (!quiet) G.toast('🅿️ You parked your car.', 'good');
   refreshStuff();
@@ -269,7 +290,7 @@ function updateDriveBtn() {
     const st = document.createElement('style');
     st.textContent = `#v3drive { position: fixed; right: calc(316px + env(safe-area-inset-right, 0px)); bottom: calc(130px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px;
       border-radius: 50%; font-size: 13px; line-height: 1.1; font-weight: 700; padding: 0; background: rgba(18,24,38,.7); border: 2px solid rgba(90,180,255,.9); z-index: 3; touch-action: none; }
-      @media (max-width: 600px) { #v3drive { right: calc(96px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); } }
+      @media (max-width: 600px) { #v3drive { right: calc(152px + env(safe-area-inset-right, 0px)); bottom: calc(214px + env(safe-area-inset-bottom, 0px)); } }
       #v3drive b { display: block; font-size: 26px; } #v3drive[hidden] { display: none; } #v3drive:active { background: rgba(90,180,255,.9); color: #1b1b1b; }`;
     document.head.appendChild(st); document.body.appendChild(driveBtn);
     driveBtn.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); if (drv) stopDrive(); else startDrive(carNear(1.3)); });
@@ -353,7 +374,7 @@ function refreshStuff() {
   if (e.cars.length) sec('Cars');
   e.cars.forEach(c => row('🚗', c.n, 'In 3D, press E next to it to drive', btn('Where? 📍', () => { s.hidden = true; G.centerOn && G.centerOn(c.t); })));
 }
-function wear(id) { const e = E(); if (!e.items[id] || !CATALOG[id].wear) return false; e.worn[id] = e.worn[id] ? 0 : 1; if (G.sfx) G.sfx('click'); refreshStuff(); return true; }
+function wear(id) { const e = E(); if (!e.items[id] || !CATALOG[id].wear) return false; e.worn[id] = e.worn[id] ? 0 : 1; if (G.sfx) G.sfx('click'); refreshStuff(); updateWear(); return true; }
 function eat(id) { const e = E(); if (!(e.items[id] > 0) || !CATALOG[id].eat) return false; e.items[id]--; if (G.sfx) G.sfx('munch'); G.toast(`😋 Yum! You ate ${CATALOG[id].name}.`, 'good'); refreshStuff(); return true; }
 function setPet(k) { const e = E(); if (k >= 0 && !e.pets[k]) return false; e.pet = k; pp = null; if (k >= 0) G.toast(`${CATALOG[e.pets[k].k].icon} ${e.pets[k].n} will follow you when you walk in 3D!`, 'good'); refreshStuff(); return true; }
 G.on('ready', () => { if (G.ui && G.ui.topButton) G.ui.topButton('🎒', 'My stuff', toggleStuff); });

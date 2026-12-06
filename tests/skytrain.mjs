@@ -55,6 +55,15 @@ G.setSpeed(1);
 let t1 = S.trains()[0], far = 0;
 for (let f = 0; f < 400; f++) { G.emit('frame', .05); far = Math.max(far, S.trains()[0].s); }
 ok(S.trains().length === 1, 'one sky train');
+{ // stopping at a station keeps the 3 cars apart on the track (they used to squash into one)
+  const t = S.trains()[0], end = t.path.length - 1; t.s = end - .01; t.dir = 1; t.wait = 0; t.turn = false;
+  for (let f = 0; f < 5 && !(t.wait > 0); f++) G.emit('frame', .05);
+  const q = S.cars(t), spread = Math.hypot(q[0].gx - q[2].gx, q[0].gy - q[2].gy);
+  ok(t.wait > 0 && spread > 1, `cars stay apart at the stop (${spread.toFixed(2)})`);
+  for (let f = 0; f < 60 && t.wait > 0; f++) G.emit('frame', .05);
+  G.emit('frame', .05); const q2 = S.cars(t);
+  ok(t.dir === -1 && Math.hypot(q2[0].gx - q2[2].gx, q2[0].gy - q2[2].gy) > 1, 'and it leaves the other way, last car first');
+}
 ok(far >= S.trains()[0].path.length - 1 - 1e-6, `the train reached the far station (s=${far.toFixed(2)})`);
 G.recompute();
 ok(S.riders > 0, `people ride the sky train (${S.riders})`);
@@ -111,6 +120,13 @@ if (errors.length) fail('errors in 3D');
   const farI = G.idx(c - 5 - 8, y); ok(rel(farI) < hi - 30, 'the track comes back down away from the tower');
   ok(rel(G.idx(c - 4, y)) > base0 + 5 && rel(G.idx(c - 6, y)) > base0 + 5, 'the track ramps up before and after the tower');
   for (const i of S.tiles) { const t = G.map[i]; if (t.b === 'C' && t.lvl >= 3) ok(rel(i) > 60, 'deck clears every skyscraper'); }
+  { // the shop tower grows with land value alone (no building event): the track goes up with it
+    let lv = 0; const force = d => { d[ti] = lv; };
+    G.on('landValue', force); G.recompute(); const lo = rel(ti);
+    lv = 1; G.recompute(); const up = rel(ti);
+    G.off('landValue', force); G.recompute();
+    ok(up > lo + 20, `higher land value lifts the track (${lo} -> ${up})`);
+  }
   // trains follow the sloped deck
   const T = S.trains().find(t => t.path.includes(ti)), p0 = T.path, k = p0.indexOf(ti);
   ok(k > 0 && k < p0.length - 1, 'the tower tile is on a train route');

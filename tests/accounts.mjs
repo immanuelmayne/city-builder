@@ -127,7 +127,7 @@ A.signOut();
 r = await A.signInByName('', '');
 ok(r.error === 'name', 'sign in needs a name');
 r = await A.signInByName('Nobody Here', '1234');
-ok(r.error === 'missing' && /isn't on this device yet/.test(r.msg) && /Move to another device/.test(r.msg), 'unknown name: not-on-this-device message');
+ok(r.error === 'missing' && /isn't on this device yet/.test(r.msg) && /sign-in code/.test(r.msg), 'unknown name: not-on-this-device message');
 r = await A.signInByName('dex', '');
 ok(r.error === 'code' && G.acct === null, 'account with a code asks for the code');
 r = await A.signInByName('  DEX ', '0000');
@@ -296,6 +296,93 @@ ok(src.errors.length === 0 && dst.errors.length === 0 && src2.errors.length === 
   ok(await F.G.accounts.signIn(fa.id), 'first account signs in');
   ok(F.G.cities().some(c => c.name === 'Fulltown') && !oldKeys.some(k => F.store.has(k)), 'with room again the old saves move on sign-in');
   ok(F.errors.length === 0, 'no errors (full device)');
+}
+
+// ---------- ✨ Sign up and 🔑 Sign in are different pages; Sign in is right under Sign up ----------
+{
+  const S = boot(); web(S.window); S.flush();
+  const SA = S.G.accounts;
+  let p = SA.page();
+  ok(p.view === 'pick' && !p.hidden, 'start: Who\'s playing? page');
+  const iUp = p.html.indexOf('data-act="new">✨ Sign up'), iIn = p.html.indexOf('data-act="signin">🔑 Sign in'), iGuest = p.html.indexOf('data-act="guest"');
+  ok(iUp > 0 && iIn > iUp && iGuest > iIn, 'buttons in order: ✨ Sign up, then 🔑 Sign in under it, then guest');
+  ok(!/Make an account/.test(p.html), '"Make an account" renamed to Sign up');
+  await SA.press('new'); p = SA.page();
+  ok(p.view === 'form' && /<h2>✨ Sign up<\/h2>/.test(p.html) && /data-act="save">✨ Sign up/.test(p.html), 'Sign up page has its own title');
+  await SA.press('back');
+  await SA.press('signin'); p = SA.page();
+  ok(p.view === 'signin' && /<h2>🔑 Sign in<\/h2>/.test(p.html) && !/Sign up<\/h2>/.test(p.html), 'Sign in page has its own title');
+  ok(/acSName/.test(p.html) && /id="acPaste"/.test(p.html) && /data-act="paste"/.test(p.html) && /Sign in from another device/.test(p.html),
+    'Sign in page: type your name + paste a sign-in code from another device');
+  await SA.press('back');
+  const t1 = (await SA.create({ name: 'Tia', avatar: '🐼', color: '#3ee0c5' })).acct;
+  await SA.press('signin'); p = SA.page();
+  ok(p.html.includes(`data-act="pick" data-id="${t1.id}"`), 'Sign in page lists the accounts saved on this device');
+  await SA.press('pick', { id: t1.id });
+  ok(S.G.acct && S.G.acct.id === t1.id && SA.page().hidden, 'tapping a saved account signs in');
+  SA.signOut();
+
+  // ---------- 🔔 notifications are kept per account; unread count on the corner badge ----------
+  const u1 = (await SA.create({ name: 'Uma', avatar: '🦊', color: '#ff9f43', code: '2468' })).acct;
+  const u2 = (await SA.create({ name: 'Vic', avatar: '🐶', color: '#5ec8ff' })).acct;
+  await SA.signIn(u1.id, '2468');
+  S.G.toast('🏆 Badge unlocked: First road!', 'good');
+  S.G.toast('📰 News: a park opened', '');
+  S.G.toast('📰 News: a park opened', ''); // the same again right away: kept once
+  S.G.fail('🚫 You can\'t build there'); // mistakes are not notifications
+  let n = SA.notes();
+  ok(n.length === 2 && n[0].m === '📰 News: a park opened' && n[1].k === 'good', `toasts saved as notifications, newest first (${n.length})`);
+  ok(SA.unread() === 2, 'two unread');
+  ok(/class="acDot"[^>]*>2</.test(S.G.$('acctBadge').innerHTML), 'unread count on the corner badge');
+  ok(S.G.$('top').children[0].id === 'acctBadge', 'badge is the first thing in the top bar (top-left corner)');
+  await SA.signIn(u2.id);
+  ok(SA.notes().length === 0 && SA.unread() === 0 && !/acDot/.test(S.G.$('acctBadge').innerHTML), "Vic doesn't see Uma's notifications");
+  for (let k = 0; k < 40; k++) S.G.toast('🎉 Event ' + k, 'good');
+  ok(SA.notes().length === 30 && SA.notes()[0].m === '🎉 Event 39', 'notifications capped at 30, newest kept');
+  SA.signOut();
+  await SA.signIn(u1.id, '2468');
+  ok(SA.notes().length === 2 && SA.unread() === 2, "Uma's notifications are still hers");
+
+  // ---------- 👤 My account: the sign-in code needs the secret code first ----------
+  let shown = ''; const realModal = S.G.ui.modal;
+  S.G.ui.modal = (id, title, html) => { if (id === 'acct') shown = title + html; return realModal(id, title, html); };
+  SA.openMenu();
+  ok(/👤 My account/.test(shown) && /🔑 Your sign-in code/.test(shown) && /🔔 Notifications/.test(shown), 'My account shows the sign-in code and notifications parts');
+  ok(/acRevealCode/.test(shown) && !/acMoveTxt/.test(shown), 'account with a secret code: code box first, sign-in code hidden');
+  ok(/Badge unlocked: First road/.test(shown) && /class="new good"/.test(shown), 'notifications listed, new ones marked');
+  ok(SA.unread() === 0 && !/acDot/.test(S.G.$('acctBadge').innerHTML), 'opening My account marks them read');
+  r = await SA.revealCode('1111');
+  ok(r.error && !r.url && !/acMoveTxt/.test(shown), 'wrong secret code: sign-in code not shown');
+  r = await SA.revealCode('2468');
+  ok(r.url && r.url.includes('#acct=') && /acMoveTxt/.test(shown) && /data-a="copy"/.test(shown) && /data-a="email"/.test(shown),
+    'right secret code: sign-in code shown with Copy and Email');
+  ok(/🔑 Sign in → paste this code/.test(shown), 'says how to use it on the other device');
+  const mail = SA.mailLink(u1, 'hi', r.url);
+  ok(mail.startsWith('mailto:?subject=') && mail.includes(encodeURIComponent(r.url)), '✉️ email button opens a mailto: with the sign-in link (no address stored)');
+  const umaCode = r.url;
+  SA.signOut();
+  await SA.signIn(u2.id);
+  shown = ''; SA.openMenu(); await new Promise(res => setTimeout(res, 20));
+  ok(/acMoveTxt/.test(shown) && !/acRevealCode/.test(shown), 'account with no secret code: sign-in code shown right away');
+  SA.signOut();
+  S.G.ui.modal = realModal;
+
+  // ---------- 📲 paste the sign-in code on a fresh device (empty storage) ----------
+  const F = boot(); web(F.window); F.flush();
+  const FA = F.G.accounts;
+  ok(FA.list().length === 0, 'fresh device has no accounts');
+  r = await FA.signInWithCode('not a code', '2468');
+  ok(r.error === '😕 That account link is broken' && !F.G.acct, 'a broken pasted code is refused');
+  r = await FA.signInWithCode(umaCode, '0000');
+  ok(r.error && !F.G.acct && FA.list().length === 0, 'pasted code + wrong secret code: not signed in');
+  r = await FA.signInWithCode(umaCode, '2468');
+  ok(r.acct && F.G.acct && F.G.acct.name === 'Uma' && FA.list().length === 1, 'pasted sign-in code + secret code signs in on the new device');
+  ok(FA.notes().length === 2, 'notifications came along');
+  FA.signOut();
+  await FA.press('signin'); F.G.accounts.page();
+  await FA.bringIn(umaCode.slice(umaCode.indexOf('#acct=') + 6));
+  ok(FA.page().view === 'bring' && /Bring Uma here/.test(FA.page().html) && /acCodeIn/.test(FA.page().html), 'paste on the Sign in page asks for the secret code');
+  ok(S.errors.length === 0 && F.errors.length === 0, 'no errors (sign up / sign in / notifications)' + [...S.errors, ...F.errors].join('\n'));
 }
 
 ok(errors.length === 0, 'no errors' + (errors.length ? ': ' + errors.join('\n') : ''));

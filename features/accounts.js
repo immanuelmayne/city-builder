@@ -1,6 +1,7 @@
-// Accounts that live on THIS device (there is no server): a "Who's playing?" sign-in page when the game opens,
-// a make-account page (name, picture, colour, optional 4-digit secret code), and an account button in the top bar
-// with Switch / Edit / Delete. Each account has its own cities, challenge stars and settings.
+// Accounts that live on THIS device (there is no server): a "Who's playing?" page when the game opens with
+// ✨ Sign up (a new account: name, picture, colour, optional 4-digit secret code), 🔑 Sign in right under it, and
+// 🎮 Play as guest. The account badge in the top-left corner opens 👤 My account: the 🔑 sign-in code for another
+// device (copy / share / ✉️ email it to yourself), 🔔 notifications, and Switch / Edit / Delete. Each account has its own cities, challenge stars and settings.
 //   Storage: 'city-builder-accounts' = [{ id, name, avatar, color, salt, hash, t }]. A secret code is never stored:
 //   only a SHA-256 hash of salt + code. Account data lives under 'city-builder-acct-<id>:<normal key>'.
 //   Guest play uses the normal (un-prefixed) keys, just like before accounts existed.
@@ -8,8 +9,9 @@
 // For features: G.key(name) -> the localStorage key for the player signed in now (use it for anything saved per player).
 //   G.acct = the signed-in account (null = guest). G.emit('account', acct) after signing in / out.
 //   G.accounts = { list, create, signIn, signInGuest, signOut, update, remove, checkCode, signInByName, pack, readMove, addMoved }
-// 🔑 Sign in (type your name + code) works for any account on this device. Accounts made on another device get here with
-// 📲 Move to another device: a '#acct=' link or a .citybuilder file (packed with features/share.js, code never included).
+// 🔑 Sign in: tap an account on this device or type your name (+ code). An account from another device gets here by
+// pasting its sign-in code (a '#acct=' link), opening that link, or a .citybuilder file (packed with features/share.js,
+// the secret code is never in it). 🔔 Notifications: every toast is kept per player under G.key('city-builder-notes').
 // Loaded right after core.js so every feature can use G.key while it loads.
 (() => {
 'use strict';
@@ -219,9 +221,27 @@ const A = G.accounts = {
     setAcct(rec);
     return { acct: rec, merged: !!old, renamed };
   },
+  // 📲 sign in from another device: the pasted sign-in code (or the whole link) + the account's secret code
+  async signInWithCode(text, code) {
+    let m; try { m = await A.readMove(text); } catch (e) { return { error: BROKEN }; }
+    return A.addMoved(m, code);
+  },
+  // ---- 🔔 notifications of the player signed in now (guests too), newest first ----
+  notes() { try { const l = JSON.parse(ls().getItem(G.key(NOTES_KEY))); return Array.isArray(l) ? l.filter(n => n && typeof n.m === 'string') : []; } catch (e) { return []; } },
+  addNote(msg, kind = '') {
+    msg = String(msg || '').trim(); if (!msg || !ls() || G.viewOnly) return false; // looking at a shared city saves nothing
+    const l = A.notes(), now = Date.now();
+    if (l.slice(0, 5).some(n => n.m === msg && now - n.t < 60000)) return false; // the same thing again right away
+    l.unshift({ t: now, m: msg.slice(0, 200), k: kind === 'good' || kind === 'bad' ? kind : '' });
+    try { ls().setItem(G.key(NOTES_KEY), JSON.stringify(l.slice(0, NOTES_MAX))); } catch (e) { return false; }
+    drawBadge(); return true;
+  },
+  unread() { const seen = +(ls() && ls().getItem(G.key(SEEN_KEY))) || 0; return A.notes().filter(n => n.t > seen).length; },
+  markRead() { try { ls().setItem(G.key(SEEN_KEY), String(Date.now())); } catch (e) { } drawBadge(); },
 };
-const NOT_HERE = 'That account isn\'t on this device yet. Accounts live on the device where you made them. ' +
-  'On that device, use 👤 Account → 📲 Move to another device.';
+const NOTES_KEY = 'city-builder-notes', SEEN_KEY = 'city-builder-notes-seen', NOTES_MAX = 30;
+const NOT_HERE = 'That account isn\'t on this device yet. On the device where you made it, tap your account in the corner ' +
+  '→ 🔑 Your sign-in code, then paste that code in the box below.';
 const BROKEN = '😕 That account link is broken';
 const MOVE_KIND = 'city-builder-account';
 const ACCT_FIELDS = ['id', 'name', 'avatar', 'color', 'salt', 'hash', 't', 'e'];
@@ -299,9 +319,18 @@ function setAcct(a) {
   G.emit('account', G.acct);
 }
 useKeys();
+// 🔔 every toast also goes into the player's notifications, except "you can't build there" style mistakes (G.fail)
+let failing = false;
+if (typeof G.fail === 'function') { const fail = G.fail; G.fail = (...a) => { failing = true; try { return fail(...a); } finally { failing = false; } }; }
+function keepToasts() {
+  const t = G.toast; if (typeof t !== 'function' || t._notes) return;
+  G.toast = (msg, kind = '') => { const r = t(msg, kind); if (!failing) A.addNote(msg, kind); return r; };
+  G.toast._notes = true;
+}
 
 // ---------- look ----------
 G.on('ready', () => {
+  keepToasts();
   const css = document.createElement('style');
   css.textContent = `
 #acctScreen { z-index: 15; background: radial-gradient(circle at 50% 20%, #1c2742, #0b1020 75%); }
@@ -331,9 +360,29 @@ G.on('ready', () => {
 .acCode { letter-spacing: 10px; text-align: center; font-size: 24px !important; }
 .acRow2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .acRow2 input { margin-bottom: 4px !important; }
-body.viewOnly #acctBadge { display: none !important; }
-#acctBadge { display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 20px; border: 2px solid var(--c, var(--line)); max-width: 150px; }
-#acctBadge .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.viewOnly #acctBadge, body.viewOnly #acctStart { display: none !important; }
+#acctBadge, #acctStart { display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 20px; border: 2px solid var(--c, var(--line));
+  max-width: 150px; min-height: 36px; position: relative; flex: none; }
+#acctBadge .nm, #acctStart .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#acctBadge .acAv.sm, #acctStart .acAv.sm { width: 28px; height: 28px; font-size: 18px; }
+#acctStart { margin: -6px 0 6px auto; }
+.acDot { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #ff4d4d;
+  color: #fff; font: 700 11px/18px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px #161d2e; }
+.acSec { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
+.acSec h3 { margin: 6px 0 6px; font-size: 16px; }
+.acRow3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+.acRow3 .big { margin: 0; }
+#acPaste { width: 100%; height: 64px; resize: none; font: 12px/1.35 ui-monospace, Consolas, monospace; color: var(--txt); background: #0f1524;
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px; word-break: break-all; }
+.acNotes { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
+.acNotes li { display: flex; gap: 8px; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; line-height: 1.35; }
+.acNotes li.new { background: rgba(255,210,63,.08); border-radius: 8px; }
+.acNotes li.good span:first-child { color: #9dffb4; } .acNotes li.bad span:first-child { color: #ffb0b0; }
+.acNotes small { color: var(--mut); white-space: nowrap; }
+#m-acct .card, .acNotes, #acPaste { scrollbar-width: thin; scrollbar-color: rgba(255,210,63,.45) transparent; }
+#m-acct .card::-webkit-scrollbar, .acNotes::-webkit-scrollbar, #acPaste::-webkit-scrollbar { width: 4px; }
+#m-acct .card::-webkit-scrollbar-thumb, .acNotes::-webkit-scrollbar-thumb, #acPaste::-webkit-scrollbar-thumb { background: rgba(255,210,63,.45); border-radius: 4px; }
+#m-acct .card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
 .acMe { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .acMe b { font-size: 20px; }
 .acHelp { background: rgba(94,200,255,.12); border: 1px solid rgba(94,200,255,.45); border-radius: 12px; padding: 9px 12px; margin: 4px 0 10px;
@@ -350,11 +399,15 @@ body.viewOnly #acctBadge { display: none !important; }
 `;
   document.head.appendChild(css);
 
-  // the top-bar badge (avatar + name) that opens the account window
-  const badge = document.createElement('button'); badge.id = 'acctBadge'; badge.title = 'Account';
-  badge.onclick = openAcctMenu;
+  // the account badge (avatar + name + 🔔 unread count) in the top-left corner of the game, and in the top corner of the
+  // start screen: tap it for 👤 My account (sign-in code for another device, notifications, ...)
+  const badge = document.createElement('button'); badge.id = 'acctBadge'; badge.title = '👤 My account: sign-in code and notifications';
+  badge.onclick = () => openAcctMenu();
   const top = G.$('top'); if (top && top.prepend) top.prepend(badge);
-  G.ui.menuButton('👤 Account', openAcctMenu);
+  const chip = document.createElement('button'); chip.id = 'acctStart'; chip.title = badge.title;
+  chip.onclick = () => openAcctMenu();
+  const sc = G.$('start') && G.$('start').querySelector('.card'); if (sc && sc.prepend) sc.prepend(chip);
+  G.ui.menuButton('👤 My account', () => openAcctMenu());
 
   const scr = document.createElement('div'); scr.id = 'acctScreen'; scr.className = 'modal';
   scr.innerHTML = '<div class="card" id="acctCard"></div>'; scr.hidden = true;
@@ -387,10 +440,14 @@ G.on('showStart', () => { if (!picked && !G.viewOnly && ui.card) showPick(); });
 G.on('account', drawBadge);
 G.on('accountChanged', drawBadge);
 function drawBadge() {
-  const b = G.$('acctBadge'); if (!b) return;
-  const a = G.acct;
-  b.style.setProperty && b.style.setProperty('--c', a ? a.color : 'rgba(255,255,255,.12)');
-  b.innerHTML = `<span class="acAv sm" style="--c:${a ? a.color : '#2a3550'}">${a ? a.avatar : '👤'}</span><span class="nm">${a ? esc(a.name) : 'Guest'}</span>`;
+  const a = G.acct, n = A.unread();
+  for (const id of ['acctBadge', 'acctStart']) {
+    const b = G.$(id); if (!b) continue;
+    b.style.setProperty && b.style.setProperty('--c', a ? a.color : 'rgba(255,255,255,.12)');
+    b.innerHTML = `<span class="acAv sm" style="--c:${a ? esc(a.color) : '#2a3550'}">${a ? esc(a.avatar) : '👤'}</span><span class="nm">${a ? esc(a.name) : 'Guest'}</span>` +
+      (n ? `<span class="acDot" title="${n} new">${n > 9 ? '9+' : n}</span>` : '');
+    if (b.setAttribute) b.setAttribute('aria-label', '👤 My account' + (n ? `, ${n} new notifications` : ''));
+  }
 }
 
 // ---------- pages ----------
@@ -401,36 +458,43 @@ function hide() { ui.scr.hidden = true; }
 const inGame = () => G.playing;
 const av = (a, cls = '') => `<span class="acAv ${cls}" style="--c:${esc(a.color)}">${esc(a.avatar)}</span>`;
 
-function showPick() {
-  ui.view = 'pick';
-  const accts = list().sort((a, b) => (b.used || b.t) - (a.used || a.t));
-  show(`<div class="acHead"><h1>🏙️ City <span>Builder</span></h1><p>Who's playing?</p></div>` +
-    (accts.length ? `<div class="acGrid">` + accts.map(a =>
-      `<button class="acCard" data-act="pick" data-id="${esc(a.id)}" style="--c:${esc(a.color)}" title="Play as ${esc(a.name)}">` +
-      `${a.hash ? '<span class="lk" title="Has a secret code">🔒</span>' : ''}${av(a)}<b>${esc(a.name)}</b></button>`).join('') + `</div>` : '') +
-    `<button class="big primary" data-act="signin">🔑 Sign in</button>` +
-    `<button class="big" data-act="new">➕ Make an account</button>` +
+const acctGrid = accts => accts.length ? `<div class="acGrid">` + accts.map(a =>
+  `<button class="acCard" data-act="pick" data-id="${esc(a.id)}" style="--c:${esc(a.color)}" title="Play as ${esc(a.name)}">` +
+  `${a.hash ? '<span class="lk" title="Has a secret code">🔒</span>' : ''}${av(a)}<b>${esc(a.name)}</b></button>`).join('') + `</div>` : '';
+const recent = () => list().sort((a, b) => (b.used || b.t) - (a.used || a.t));
+function showPick() { // "Who's playing?": tap an account, or ✨ Sign up / 🔑 Sign in (right under it) / 🎮 guest
+  ui.view = 'pick'; ui.from = null;
+  show(`<div class="acHead"><h1>🏙️ City <span>Builder</span></h1><p>Who's playing?</p></div>` + acctGrid(recent()) +
+    `<button class="big primary" data-act="new">✨ Sign up</button>` +
+    `<button class="big" data-act="signin">🔑 Sign in</button>` +
     `<button class="big" data-act="guest">🎮 Play as guest</button>` +
-    `<p class="acNote">📱 Accounts are saved on this device. No email or passwords, just a name and a picture.<br>Each account keeps its own cities.` +
-    `<br>Made your account on another device? Tap 🔑 Sign in.</p>`);
+    `<p class="acNote">✨ Sign up = make a new account. 🔑 Sign in = use an account you already have, even one from another device.` +
+    `<br>📱 Accounts are saved on this device. No email or passwords, just a name and a picture. Each account keeps its own cities.</p>`);
 }
 const CODE_IN = (id, ph) => `<input id="${id}" class="acCode" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" ` +
   `autocomplete="off" enterkeyhint="go" placeholder="${ph}">`;
-function showSignIn(err = '', name = '') { // type your name (+ code). Works for any account on this device.
-  ui.view = 'signin';
-  show(`<div class="acHead"><h2>🔑 Sign in</h2><p>Type your account name</p></div>` +
+// 🔑 Sign in: tap an account on this device, or type the name (+ code), or paste a sign-in code from another device
+function showSignIn(err = '', name = '') {
+  ui.view = 'signin'; ui.from = 'signin';
+  const accts = recent();
+  show(`<div class="acHead"><h2>🔑 Sign in</h2><p>Welcome back!</p></div>` +
+    (accts.length ? `<span class="acLbl">Tap your account</span>` + acctGrid(accts) + `<p class="acOr">or type your name</p>` : '') +
     `<label class="acLbl" for="acSName">Your name</label>` +
     `<input id="acSName" maxlength="${NAME_MAX}" autocomplete="username" autocapitalize="words" enterkeyhint="next" placeholder="Your name" value="${esc(name)}">` +
     `<label class="acLbl" for="acCodeIn">Secret code <small style="color:var(--mut);font-weight:400">(only if your account has one)</small></label>` +
     CODE_IN('acCodeIn', '••••') +
     `<div class="acErr" id="acErr"></div><div class="acHelp" id="acHelp" hidden></div>` +
     `<button class="big primary" data-act="signinGo">🔓 Sign in</button>` +
-    `<p class="acOr">Made your account on another device?</p>` +
-    `<button class="big" data-act="file">📥 Bring my account here</button>` +
-    `<input id="acFile" type="file" accept=".citybuilder,text/plain" hidden style="display:none">` +
+    `<div class="acSec"><h3>📲 Sign in from another device</h3>` +
+    `<label class="acLbl" for="acPaste" style="font-weight:400;font-size:13px">Paste your sign-in code (from 👤 My account → 🔑 Your sign-in code on the other device)</label>` +
+    `<textarea id="acPaste" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the code or link here"></textarea>` +
+    `<div class="acErr" id="acPasteErr"></div>` +
+    `<button class="big" data-act="paste">📲 Use this code</button>` +
+    `<button class="big" data-act="file">📥 I have a file instead</button>` +
+    `<input id="acFile" type="file" accept=".citybuilder,text/plain" hidden style="display:none"></div>` +
     `<button class="big" data-act="back">← Back</button>`);
   if (err) signInMsg(err);
-  const i = $c(name ? '#acCodeIn' : '#acSName'); if (i && i.focus) i.focus();
+  const i = $c(name ? '#acCodeIn' : '#acSName'); if (i && i.focus && window.matchMedia && matchMedia('(pointer: fine)').matches) i.focus();
 }
 function signInMsg(r) { // r = a message, or { error, msg } from signInByName
   const msg = typeof r === 'string' ? r : r.msg, help = $c('#acHelp');
@@ -452,7 +516,8 @@ function showBring(m, err = '') { // a moved account arrived: confirm with its c
 async function bringIn(str) { // from an #acct= link or a .citybuilder file
   let m;
   try { m = await A.readMove(str); } catch (e) {
-    if (ui.view === 'signin') signInMsg(BROKEN); else { showPick(); G.toast(BROKEN, 'bad'); }
+    if (ui.view === 'signin') { const pe = $c('#acPasteErr'); if (pe) pe.textContent = BROKEN + '. Copy the whole code and try again.'; }
+    else { showPick(); G.toast(BROKEN, 'bad'); }
     G.sfx && G.sfx('error');
     return false;
   }
@@ -462,7 +527,7 @@ A.showSignIn = showSignIn; A.bringIn = bringIn;
 function showCode(a, why) {
   ui.view = 'code'; ui.codeFor = { id: a.id, why };
   const left = A.locked();
-  const title = { signin: 'Hi ' + esc(a.name) + '!', edit: '✏️ Edit ' + esc(a.name), move: '📲 Move ' + esc(a.name) }[why] || '🗑️ Delete ' + esc(a.name);
+  const title = { signin: 'Hi ' + esc(a.name) + '!', edit: '✏️ Edit ' + esc(a.name) }[why] || '🗑️ Delete ' + esc(a.name);
   show(`<div class="acHead">${av(a, 'big')}<h2>${title}</h2>` +
     `<p>Type your secret code</p></div>` + CODE_IN('acCodeIn', '••••') +
     `<div class="acErr" id="acErr">${left ? `⏳ Too many tries. Wait ${left} seconds.` : ''}</div>` +
@@ -485,7 +550,8 @@ function drawForm(err = '') {
   const f = ui.form, editing = !!f.id;
   const modes = f.hasCode ? [['keep', '🔒 Keep my code'], ['new', '🔁 New code'], ['none', '🔓 No code']] : [['none', '🔓 No code'], ['new', '🔒 Add a code']];
   if (!canHash()) modes.splice(0, modes.length, ['none', '🔓 No code']);
-  show(`<div class="acHead">${av(f, 'big')}<h2>${editing ? '✏️ Edit account' : '➕ Make an account'}</h2></div>` +
+  show(`<div class="acHead">${av(f, 'big')}<h2>${editing ? '✏️ Edit account' : '✨ Sign up'}</h2>` +
+    (editing ? '' : `<p>Make a new account. Already have one? <button type="button" data-act="signin" style="padding:2px 8px">🔑 Sign in</button></p>`) + `</div>` +
     `<label class="acLbl" for="acName">Your name</label>` +
     `<input id="acName" maxlength="${NAME_MAX}" autocomplete="off" placeholder="Your name" value="${esc(f.name)}">` +
     `<div class="acErr" id="acErr">${esc(err)}</div>` +
@@ -499,7 +565,7 @@ function drawForm(err = '') {
       `<input id="acC1" class="acCode" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="code" value="${esc(f.c1)}">` +
       `<input id="acC2" class="acCode" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="again" value="${esc(f.c2)}">` +
       `</div><p style="font-size:12px;margin:2px 0 6px">Pick something easy to remember. Only you should know it.</p>` : '') +
-    `<button class="big primary" data-act="save">${editing ? '✅ Save changes' : '✅ Make my account'}</button>` +
+    `<button class="big primary" data-act="save">${editing ? '✅ Save changes' : '✨ Sign up'}</button>` +
     `<button class="big" data-act="back">← Back</button>`);
 }
 const setErr = t => { const e = $c('#acErr'); if (e) e.textContent = t; };
@@ -533,6 +599,10 @@ async function onClick(e) {
     }
     writeList(list().map(x => x.id === r.acct.id ? Object.assign(x, { used: Date.now() }) : x));
     done(`👋 Hi ${G.acct.avatar} ${G.acct.name}!`);
+  } else if (act === 'paste') { // 📲 a sign-in code pasted from another device -> "Bring X here?" (asks for its secret code)
+    const txt = String(($c('#acPaste') || {}).value || '').trim(), pe = $c('#acPasteErr');
+    if (!txt) { if (pe) pe.textContent = '📋 Paste your sign-in code in the box first'; G.sfx && G.sfx('error'); return; }
+    await bringIn(txt);
   } else if (act === 'file') {
     const f = $c('#acFile'); if (f && f.click) f.click();
   } else if (act === 'bringGo') {
@@ -547,14 +617,14 @@ async function onClick(e) {
   } else if (act === 'new') {
     ui.after = null; showForm(null);
   } else if (act === 'back') {
-    if (ui.after === 'game' && inGame()) { hide(); ui.after = null; } else showPick();
+    if (ui.after === 'game' && (inGame() || picked)) { hide(); ui.after = null; } // from 👤 My account: back to where you were
+    else if (ui.from === 'signin' && ui.view !== 'signin') showSignIn(); else showPick();
   } else if (act === 'code') {
     const code = ($c('#acCodeIn') || {}).value || '', c = ui.codeFor, a = find(c.id);
     if (!a) { showPick(); return; }
     if (A.locked()) { setErr(`⏳ Too many tries. Wait ${A.locked()} seconds.`); return; }
     if (c.why === 'signin') { if (!(await finishSignIn(a.id, code))) wrong(); return; }
     if (!(await A.tryCode(a, code))) { wrong(); return; }
-    if (c.why === 'move') { await moveAccount(a, code); return; }
     ui.oldCode = code;
     if (c.why === 'edit') showForm(a); else askDelete(a);
   } else if (act === 'save') {
@@ -616,27 +686,122 @@ function cityCount(id) {
   try { const l = JSON.parse(ls().getItem(prefix(id) + 'city-builder-cities')); return Array.isArray(l) ? l.length : 0; } catch (e) { return 0; }
 }
 
-// ---------- the account window in the game ----------
+// ---------- 👤 My account (tap the badge in the corner) ----------
+// Shows the 🔑 sign-in code for another device (a secret code is needed first, when the account has one), the
+// 🔔 notifications, and Switch / Edit / Delete. The sign-in code is the '#acct=' link: the account and its cities
+// packed up (never the secret code). It is only kept while this window is open.
+const reveal = { id: null, url: '', data: '', err: '' };
+const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd'; };
 function openAcctMenu() {
-  const a = G.acct;
-  const card = G.ui.modal('acct', '👤 Account',
+  Object.assign(reveal, { id: null, url: '', data: '', err: '' });
+  ui.seenBefore = +(ls() && ls().getItem(G.key(SEEN_KEY))) || 0;
+  drawAcct();
+  A.markRead();
+  const a = G.acct && find(G.acct.id);
+  if (a && !a.hash) A.revealCode(); // no secret code: show the sign-in code right away
+}
+// -> { url, data } or { error }. Needs the secret code when the account has one.
+A.revealCode = async code => {
+  const a = G.acct && find(G.acct.id); if (!a) return { error: '😕 Sign in first' };
+  let r;
+  try { r = await A.pack(a.id, code); } catch (e) { r = { error: '😕 Could not make the code, sorry!' }; }
+  if (r.error) { reveal.err = r.error; if (isOpen()) { drawAcct(); G.sfx && G.sfx('error'); } return { error: r.error }; }
+  Object.assign(reveal, { id: a.id, url: A.moveLink(r.data), data: r.data, err: '' });
+  if (isOpen()) drawAcct();
+  return { url: reveal.url, data: r.data };
+};
+A.openMenu = openAcctMenu;
+const isOpen = () => { const m = G.$('m-acct'); return !!(m && !m.hidden); };
+function codeSection(a) {
+  const nav = window.navigator || {};
+  let h = `<div class="acSec"><h3>🔑 Your sign-in code</h3><p style="font-size:13px;margin:0 0 6px">Use it to sign in as ${esc(a.name)} on another phone, tablet or computer.</p>`;
+  if (reveal.id === a.id && reveal.url) {
+    h += `<textarea id="acMoveTxt" readonly></textarea><div class="acRow3">` +
+      `<button class="big primary" data-a="copy">📋 Copy</button>` +
+      (nav.share ? `<button class="big" data-a="share">📲 Share</button>` : '') +
+      `<button class="big" data-a="email">✉️ Email it to me</button></div>` +
+      `<p style="font-size:13px;margin:8px 0 4px">On the other device: open City Builder → 🔑 Sign in → paste this code under “📲 Sign in from another device”.</p>` +
+      `<button class="big" data-a="file">💾 Save as a file instead</button>` +
+      (a.hash ? `<p class="acNote">🔒 Your secret code is not in it. You'll type it on the other device.</p>`
+        : `<p class="acNote">⚠️ This account has no secret code, so anyone with this code can use it. Only send it to yourself.</p>`);
+  } else if (a.hash) {
+    h += `<label class="acLbl" for="acRevealCode">Type your secret code to see it</label>` + CODE_IN('acRevealCode', '••••') +
+      `<div class="acErr">${esc(reveal.err)}</div><button class="big" data-a="reveal">🔓 Show my sign-in code</button>`;
+  } else h += `<p class="acNote">${reveal.err ? esc(reveal.err) : '⏳ Making your code…'}</p>`;
+  return h + `</div>`;
+}
+function notesSection() {
+  const l = A.notes(), seen = ui.seenBefore || 0;
+  return `<div class="acSec"><h3>🔔 Notifications</h3>` + (l.length ? `<ul class="acNotes">` + l.map(n =>
+    `<li class="${n.t > seen ? 'new ' : ''}${n.k}"><span>${esc(n.m)}</span><small>${ago(n.t)}</small></li>`).join('') + `</ul>`
+    : `<p class="acNote">No notifications yet. Badges, news and events from your city show up here.</p>`) + `</div>`;
+}
+function drawAcct() {
+  const a = G.acct && find(G.acct.id);
+  const card = G.ui.modal('acct', '👤 My account',
     (a ? `<div class="acMe">${av(a, 'big')}<div><b>${esc(a.name)}</b><p style="margin:2px 0 0">${a.hash ? '🔒 Has a secret code' : '🔓 No secret code'}</p></div></div>`
-      : `<div class="acMe"><span class="acAv big">👤</span><div><b>Guest</b><p style="margin:2px 0 0">Make an account to keep your own cities.</p></div></div>`) +
-    `<button class="big primary" data-a="switch">🔄 Switch account / Sign out</button>` +
-    (a ? `<button class="big" data-a="move">📲 Move to another device</button>` +
-      `<button class="big" data-a="edit">✏️ Edit account</button><button class="big" data-a="del">🗑️ Delete account</button>` : '') +
-    `<p class="acNote">📱 Accounts are saved on this device. Use 📲 Move to another device to play on a different phone, tablet or computer.</p>`);
+      : `<div class="acMe"><span class="acAv big">👤</span><div><b>Guest</b><p style="margin:2px 0 0">✨ Sign up to keep your own cities and get a sign-in code.</p></div></div>`) +
+    (a ? codeSection(a) : '') + notesSection() +
+    `<div class="acSec">` + (a ? `<button class="big" data-a="switch">🔄 Switch account / Sign out</button>` +
+      `<button class="big" data-a="edit">✏️ Edit account</button><button class="big" data-a="del">🗑️ Delete account</button>`
+      : `<button class="big primary" data-a="signup">✨ Sign up</button><button class="big" data-a="signin">🔑 Sign in</button>`) +
+    `</div><p class="acNote">📱 Accounts are saved on this device. Your 🔑 sign-in code takes it to another device.</p>`);
+  if (!card) return;
+  const box = card.querySelector && card.querySelector('#acMoveTxt'); if (box && reveal.url) box.value = reveal.url;
+  const ci = card.querySelector && card.querySelector('#acRevealCode');
+  if (ci && ci.focus && window.matchMedia && matchMedia('(pointer: fine)').matches) ci.focus();
+  card.oninput = e => { // secret code box: numbers only, 4 numbers = show
+    const t = e.target; if (!t || t.id !== 'acRevealCode') return;
+    const v = String(t.value || '').replace(/\D/g, '').slice(0, 4); if (v !== t.value) t.value = v;
+    if (v.length === 4) A.revealCode(v);
+  };
+  card.onkeydown = e => { if (e.key === 'Enter' && e.target && e.target.id === 'acRevealCode') { e.preventDefault(); A.revealCode(e.target.value); } };
   card.onclick = e => {
     const b = e.target && e.target.closest && e.target.closest('button'); if (!b || !b.dataset.a) return;
-    G.ui.closeModal('acct'); G.$('menu').hidden = true;
-    const me = G.acct && find(G.acct.id);
-    if (b.dataset.a === 'switch') { switchAccount(); return; }
+    const act = b.dataset.a, me = G.acct && find(G.acct.id);
+    if (act === 'reveal') { A.revealCode(String((card.querySelector('#acRevealCode') || {}).value || '')); return; }
+    if (['copy', 'share', 'email', 'file'].includes(act)) { if (me && reveal.id === me.id) useCode(act, me, card.querySelector('#acMoveTxt')); return; }
+    G.ui.closeModal('acct'); const menu = G.$('menu'); if (menu) menu.hidden = true;
+    if (act === 'switch') { switchAccount(); return; }
+    if (act === 'signup' || act === 'signin') { switchAccount(); if (act === 'signup') showForm(null); else showSignIn(); return; }
     if (!me) return;
     ui.after = 'game';
-    if (b.dataset.a === 'move') { if (me.hash) showCode(me, 'move'); else moveAccount(me); return; }
-    if (b.dataset.a === 'edit') { if (me.hash) showCode(me, 'edit'); else { ui.oldCode = undefined; showForm(me); } }
+    if (act === 'edit') { if (me.hash) showCode(me, 'edit'); else { ui.oldCode = undefined; showForm(me); } }
     else if (me.hash) showCode(me, 'del'); else { ui.oldCode = undefined; askDelete(me); }
   };
+}
+function useCode(act, a, box) {
+  const nav = window.navigator || {}, url = reveal.url;
+  const text = `🔑 My City Builder sign-in code for ${a.name}. On the other device open City Builder → 🔑 Sign in → paste it (or just open this link):`;
+  if (act === 'copy') copyLink(url, box).then(ok => { if (!ok) G.toast('✋ Copying is blocked here: select the code in the box and copy it yourself.'); });
+  else if (act === 'share') nav.share({ title: a.name + ' · City Builder sign-in code', text, url }).catch(() => {});
+  else if (act === 'email') emailCode(a, text, url);
+  else saveFile(a, reveal.data);
+}
+// ✉️ opens the player's own mail app with the code in it (nothing is sent by the game, no email is saved)
+const MAIL_MAX = 30000;
+const mailLink = A.mailLink = (a, text, url) => 'mailto:?subject=' + encodeURIComponent('My City Builder sign-in code (' + a.name + ')') +
+  '&body=' + encodeURIComponent(text + '\n\n' + url + '\n');
+function emailCode(a, text, url) {
+  const href = mailLink(a, text, url);
+  if (href.length > MAIL_MAX) { G.toast('✉️ This code is too big for an email. Use 📋 Copy or 💾 Save as a file.', 'bad'); return false; }
+  try { const l = document.createElement('a'); l.href = href; l.rel = 'noopener'; document.body.appendChild(l); l.click(); l.remove(); } catch (e) { return false; }
+  return true;
+}
+async function copyLink(url, box) {
+  const msg = '📋 Sign-in code copied! Paste it on your other device: 🔑 Sign in → 📲 Sign in from another device.';
+  try { await window.navigator.clipboard.writeText(url); G.toast(msg, 'good'); return true; } catch (e) { }
+  try { if (box) { box.focus(); box.select(); if (document.execCommand('copy')) { G.toast(msg, 'good'); return true; } } } catch (e) { }
+  return false;
+}
+const fileName = a => (String(a.name).replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'MyAccount') + '.citybuilder';
+function saveFile(a, data) {
+  try {
+    const blob = new Blob([data], { type: 'text/plain' }), u = URL.createObjectURL(blob), l = document.createElement('a');
+    l.href = u; l.download = fileName(a); document.body.appendChild(l); l.click(); l.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 4000);
+    G.toast(`💾 Saved ${fileName(a)}. On the other device: 🔑 Sign in → 📥 I have a file instead.`, 'good');
+  } catch (e) { G.toast('😕 Could not save the file here. Use 📋 Copy instead.', 'bad'); }
 }
 function switchAccount() {
   const was = G.playing;
@@ -647,66 +812,11 @@ function switchAccount() {
   G.showStart(); showPick();
 }
 A.show = showPick; // opens the "Who's playing?" page
+// for tests: the page showing now, and pressing one of its buttons
+A.page = () => ({ view: ui.view, html: ui.card ? ui.card.innerHTML : '', hidden: !ui.scr || ui.scr.hidden });
+A.press = (act, data = {}) => onClick({ target: { closest: () => ({ dataset: Object.assign({ act }, data) }) } });
 
-// ---------- 📲 Move to another device ----------
-// The account (name, picture, colour, salt + hash of the code) and everything saved under it is packed into a link
-// (#acct=...) and a .citybuilder file. On the other device: open the link, or 🔑 Sign in → 📥 Bring my account here.
-const fileName = a => (String(a.name).replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'MyAccount') + '.citybuilder';
-async function moveAccount(a, code) {
-  let r;
-  try { r = await A.pack(a.id, code); } catch (e) { r = { error: '😕 Could not pack the account, sorry!' }; }
-  if (r.error) { if (ui.view === 'code' && !ui.scr.hidden) { setErr(r.error); G.sfx && G.sfx('error'); } else G.toast(r.error, 'bad'); return false; }
-  if (ui.scr) hide();
-  ui.after = null;
-  const url = A.moveLink(r.data), nav = window.navigator || {};
-  const phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  const text = `📲 Open this on your other device to bring ${a.name}'s City Builder account there.`;
-  const card = movePopup(a, url, r.data);
-  if (nav.share && phone) { // phones and tablets: the normal "share to..." sheet (the pop-up stays for the file)
-    try { await nav.share({ title: a.name + ' · City Builder account', text, url }); return true; } catch (e) { }
-  }
-  copyLink(url, card && card.querySelector('#acMoveTxt'));
-  return true;
-}
-async function copyLink(url, box) {
-  const msg = '📋 Link copied! Open it on your other device.';
-  try { await window.navigator.clipboard.writeText(url); G.toast(msg, 'good'); return true; } catch (e) { }
-  try { if (box) { box.focus(); box.select(); if (document.execCommand('copy')) { G.toast(msg, 'good'); return true; } } } catch (e) { }
-  return false;
-}
-function saveFile(a, data) {
-  try {
-    const blob = new Blob([data], { type: 'text/plain' }), u = URL.createObjectURL(blob), l = document.createElement('a');
-    l.href = u; l.download = fileName(a); document.body.appendChild(l); l.click(); l.remove();
-    setTimeout(() => URL.revokeObjectURL(u), 4000);
-    G.toast(`💾 Saved ${fileName(a)}. Send it to your other device.`, 'good');
-  } catch (e) { G.toast('😕 Could not save the file here. Use the link instead.', 'bad'); }
-}
-function movePopup(a, url, data) {
-  const nav = window.navigator || {};
-  const card = G.ui.modal('acctMove', '📲 Move to another device',
-    `<div class="acMe">${av(a)}<div><b>${esc(a.name)}</b><p style="margin:2px 0 0">and all ${esc(a.name)}'s cities, challenges and stars</p></div></div>` +
-    `<p><b>1.</b> Open this link on the other device:</p><textarea id="acMoveTxt" readonly></textarea>` +
-    `<button class="big primary" data-mv="copy">📋 Copy link</button>` +
-    (nav.share ? `<button class="big" data-mv="send">📲 Send with…</button>` : '') +
-    `<p class="acOr">or, if the link is too long for your chat app:</p>` +
-    `<button class="big" data-mv="file">💾 Save as a file (${esc(fileName(a))})</button>` +
-    `<p style="font-size:13px">On the other device: open City Builder → 🔑 Sign in → 📥 Bring my account here, and pick the file.</p>` +
-    (a.hash ? `<p class="acNote">🔒 Your secret code is not in the link. You'll type it on the other device.</p>`
-      : `<p class="acNote">⚠️ This account has no secret code, so anyone with the link can use it. Only send it to yourself.</p>`) +
-    `<p class="acNote">This copies the account. It stays on this device too.</p>`);
-  const box = card.querySelector('#acMoveTxt'); if (box) box.value = url;
-  card.onclick = e => {
-    const b = e.target && e.target.closest && e.target.closest('button'); if (!b || !b.dataset.mv) return;
-    if (b.dataset.mv === 'copy') copyLink(url, box).then(ok => { if (!ok) G.toast('✋ Copying is blocked here: select the link in the box and copy it yourself.'); });
-    else if (b.dataset.mv === 'send') nav.share({ title: a.name + ' · City Builder account', url }).catch(() => {});
-    else saveFile(a, data);
-  };
-  return card;
-}
-A.move = moveAccount;
-
-// opening a "#acct=..." link (made by 📲 Move to another device) adds that account here
+// opening a "#acct=..." link (the 🔑 sign-in code from 👤 My account) adds that account here
 const acctData = () => { const h = (window.location && window.location.hash) || ''; return h.startsWith('#acct=') ? h.slice(6) : null; };
 const clearHash = () => { try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { try { window.location.hash = ''; } catch (e2) { } } };
 G.on('startup', () => {

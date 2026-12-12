@@ -111,7 +111,7 @@ export function boot({ quiet = true } = {}) {
   }
   const G = ctxObj.G;
   const flush = () => { while (timers.length) { const f = timers.shift(); try { f(); } catch (e) { errors.push(e.stack); } } };
-  return { G, errors, window: ctxObj, flush, store };
+  return { G, errors, window: ctxObj, flush, store, listeners };
 }
 
 // helpers for building test cities

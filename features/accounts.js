@@ -50,16 +50,15 @@ const allKeys = () => { const s = ls(), out = []; if (!s) return out; for (let i
 // before accounts: every 'city-builder-...' key belonged to the one player. Hand them to the first account.
 // All or nothing: everything is copied first and the old keys are removed only when every copy worked. If the device is
 // full, the copies are taken back (the old saves stay playable as guest) and it tries again when that account signs in.
+// A key the account already has (a setting it saved while it waited) is never written over: that old key just stays
+// as it was, so nothing is lost.
 function moveOldSaves(id) {
   const s = ls(); if (!s || s.getItem(MOVED_KEY)) return 0;
-  const keys = allKeys().filter(k => k && k.startsWith('city-builder-') && !k.startsWith('city-builder-acct') && !k.startsWith('city-builder-accounts'));
+  const keys = allKeys().filter(k => k && k.startsWith('city-builder-') && !k.startsWith('city-builder-acct') && !k.startsWith('city-builder-accounts'))
+    .filter(k => s.getItem(prefix(id) + k) === null);
   const copied = [];
   try {
-    for (const k of keys) {
-      const to = prefix(id) + k;
-      if (s.getItem(to) !== null) throw new Error('already there'); // never write over the account's own saves
-      s.setItem(to, s.getItem(k)); copied.push(to);
-    }
+    for (const k of keys) { const to = prefix(id) + k; s.setItem(to, s.getItem(k)); copied.push(to); }
     s.setItem(MOVED_KEY, '1');
   } catch (e) {
     for (const k of copied) try { s.removeItem(k); } catch (e2) { }
@@ -68,6 +67,9 @@ function moveOldSaves(id) {
   for (const k of keys) s.removeItem(k);
   return keys.length;
 }
+// does this account have cities, challenge runs or a game save of its own? (its 📬 inbox and settings don't count)
+const SAVE_PARTS = ['city-builder-cities', 'city-builder-city-', 'city-builder-runs', 'city-builder-run-', 'city-builder-save-v1'];
+const hasOwnSaves = id => allKeys().some(k => k && k.startsWith(prefix(id)) && SAVE_PARTS.some(p => k.startsWith(prefix(id) + p)));
 const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
 const canHash = () => !!(window.crypto && crypto.subtle && window.TextEncoder);
 async function hashCode(salt, code) {
@@ -126,6 +128,8 @@ const A = G.accounts = {
     setAcct(a); return true;
   },
   locked: () => Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000)),
+  // true while the "Who's playing?" choice is still owed: Esc must not close the account page then (js/ui.js)
+  mustPick: () => !picked && !G.viewOnly,
   signInGuest() { setAcct(null); },
   signOut() {
     if (G.playing && !G.viewOnly) G.save();
@@ -355,7 +359,7 @@ function mergeKeys(id, keys, written) {
 }
 function setAcct(a) {
   // old saves that could not move to the first account yet (device was full): try again while it has none of its own
-  if (a && list()[0] && list()[0].id === a.id && !allKeys().some(k => k && k.startsWith(prefix(a.id)))) moveOldSaves(a.id);
+  if (a && list()[0] && list()[0].id === a.id && !hasOwnSaves(a.id)) moveOldSaves(a.id);
   G.acct = a || null; picked = true;
   useKeys();
   G.emit('account', G.acct);

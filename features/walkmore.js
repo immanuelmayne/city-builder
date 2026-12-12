@@ -236,7 +236,7 @@ function lanes(x, z) {
   }
   return out;
 }
-const inRoad = () => walking() && S.mode !== 'ride' && !W().swim;
+const inRoad = () => walking() && S.mode !== 'ride' && K.mode !== 'ride' && !W().swim; // riding the bus or the sky train is not standing in the road
 const ME = { walker: true }; // so buses wait for you too (they skip only themselves)
 G.on('trafficGhosts', add => { if (inRoad()) for (const [a, b, p] of lanes()) add(a, b, p, 0, ME); });
 // every car and bus near you: middle, heading, how long it is, and whether it moved since last frame

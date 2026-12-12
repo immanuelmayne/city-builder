@@ -73,14 +73,15 @@ function huff(lens) { // canonical Huffman table: count per length + symbols in 
   return { count, sym };
 }
 function inflate(src, gzip) {
-  let pos = 0, bitBuf = 0, bitCnt = 0, out = new Uint8Array(Math.max(1024, src.length * 4)), n = 0;
+  let pos = 0, bitBuf = 0, bitCnt = 0, out = new Uint8Array(Math.min(MAX_OUT, Math.max(1024, src.length * 4))), n = 0;
   const bad = () => { throw new Error('broken packed data'); };
   const bits = k => {
     while (bitCnt < k) { if (pos >= src.length) bad(); bitBuf |= src[pos++] << bitCnt; bitCnt += 8; }
     const v = bitBuf & ((1 << k) - 1); bitBuf >>>= k; bitCnt -= k; return v;
   };
   const put = b => {
-    if (n >= out.length) { if (n >= MAX_OUT) bad(); const o = new Uint8Array(Math.min(MAX_OUT, out.length * 2)); o.set(out); out = o; }
+    if (n >= MAX_OUT) bad();
+    if (n >= out.length) { const o = new Uint8Array(Math.min(MAX_OUT, out.length * 2)); o.set(out); out = o; }
     out[n++] = b;
   };
   const sym = h => {

@@ -1,5 +1,6 @@
 // Shared smoke test: every feature must keep this passing.  node tests/smoke.mjs
 import { boot, buildTestCity, runDays } from './harness.mjs';
+import fs from 'node:fs';
 
 const { G, errors, flush, window: W } = boot();
 const localStorage = W.localStorage;
@@ -74,4 +75,12 @@ for (const n of ['Poopy', 'p00py town', 'P.O.O.P', 'Fart City', 'pee land', 'f u
 for (const n of ['New Immaniville', 'Pool Town', 'Buttonwood', 'Shell Beach', 'Essex', 'Dickens', 'Cassandra', 'Scunthorpe', 'Sussex', 'Hancock', 'Matsushita',
   'Assunta', 'Shitake', 'Shiitake', 'Harshit', 'Kshitij', 'Akshita', 'Yamashita', 'Fukuoka', 'Saltwater Bay', 'Fish It', 'Farthing', 'Scrapbook', 'Penistone', 'Nazir', 'Cockburn'])
   if (G.badName(n)) fail('name should be fine: ' + n);
+// older iPad Safari (before 16.4) cannot read regex lookbehind: one in any script stops the whole game from starting
+{
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) {
+    const code = fs.readFileSync(new URL('../' + src, import.meta.url), 'utf8');
+    if (/\(\?<[=!]/.test(code)) fail('regex lookbehind breaks older iPads: ' + src);
+  }
+}
 console.log(`OK  pop=${before.pop} tools=${G.tools.length} buildings=${Object.keys(G.buildings).length} overlays=${G.overlays.length} maps=${Object.keys(G.mapGenerators).join(',')}`);

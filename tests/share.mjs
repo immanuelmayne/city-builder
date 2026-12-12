@@ -39,6 +39,14 @@ if (JSON.stringify(back3) !== JSON.stringify(orig) || JSON.stringify(back4) !== 
     A.window.DecompressionStream = DS;
     if (ok) fail('decompression bomb accepted' + (off ? ' (fallback)' : ''));
   } }
+// a big link that barely packs (over 8 MiB packed, over 32 MiB unpacked) is refused by the fallback too, without a giant buffer first
+{ const txt = Buffer.alloc((33 << 20) + 2, 97); txt[0] = txt[txt.length - 1] = 34;
+  for (let i = 1; i < txt.length - 1; i++) txt[i] = 97 + ((i * 2654435761) >>> 27);
+  const big = 'z' + zl.deflateRawSync(txt, { level: 0 }).toString('base64url');
+  delete A.window.DecompressionStream;
+  let ok = false; try { await A.G.share.unpack(big); ok = true; } catch (e) { }
+  A.window.DecompressionStream = DS;
+  if (ok) fail('oversized link accepted by the fallback'); }
 // broken links are refused, and no HTML gets through in names
 for (const bad of ['', 'z', 'zAAAA', 'j!!', 'jAAAA', 'q' + code.slice(1), code.slice(0, code.length >> 1)]) {
   let ok = false; try { await A.G.share.decode(bad); ok = true; } catch (e) { }

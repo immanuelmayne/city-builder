@@ -96,6 +96,26 @@ W.x = X0 + .5; W.z = Y + .5; frames(2);
 M.action(); ok(K.mode === 'wait', 'waiting again'); W.x += 5; toasts.length = 0; frames(2);
 ok(K.mode === null && said(/walked away/), 'walking away stops waiting');
 
+// ---------- 5. riding over a road: cars below do not stop for you ----------
+for (let x = X0 + 3; x <= X1 - 3; x++) put(G, 'road', x, Y);
+let walkerGhosts = 0;
+const spy = (a, b, p, len, who) => { if (who && who.walker) walkerGhosts++; };
+const ghostsNow = () => { walkerGhosts = 0; G.emit('trafficGhosts', spy); return walkerGhosts; };
+W.x = X0 + 6.5; W.z = Y + .5; frames(1);
+ok(ghostsNow() > 0, 'walking on the road, cars see you');
+W.x = X0 + .5; W.z = Y + .5; frames(2);
+ok(M.action() && K.mode === 'wait', 'waiting for a ride over the road');
+frames(3000, .05, () => M.trainAt(trains()[0]) === A);
+ok(M.action() && K.mode === 'ride', 'on the train again');
+const t3 = K.train;
+let seen = 0, overRoad = 0;
+frames(3000, .05, () => {
+  const gx = Math.floor(W.x);
+  if (gx >= X0 + 4 && gx <= X1 - 4) { overRoad++; seen += ghostsNow(); }
+  return M.trainAt(t3) === B;
+});
+ok(overRoad > 10 && seen === 0, `riding over the road, cars below do not stop for you (${overRoad} frames over the road, ${seen} walker ghosts)`);
+
 console.log(fails ? `\n${fails} FAILED` : '\nall sky ride tests passed');
 if (errors.length) { console.error(errors.slice(0, 5).join('\n---\n')); fails++; }
 process.exit(fails ? 1 : 0);

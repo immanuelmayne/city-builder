@@ -69,7 +69,8 @@ const RUDE_PART = ['poop', 'fart', 'butth', 'fuck', 'fuk', 'shit', 'bitch', 'cun
 const RUDE_WORD = ['poo', 'poos', 'pee', 'pees', 'peepee', 'wee', 'weewee', 'butt', 'butts', 'bum', 'bums', 'ass', 'arse', 'dick', 'cock', 'sex', 'sexy', 'tit', 'tits',
   'turd', 'turds', 'dumb', 'hell', 'suck', 'sucks', 'loser', 'puke', 'pooh', 'toot', 'stinky', 'smelly', 'dork', 'nerd'];
 // real names and places that happen to hide a rude part (Scunthorpe, Matsushita, Harshit, Saltwater...) - cut out before checking
-const SAFE_PART = /scunthorp|(?<=[aeiou])shita|s+h+i+t+a+k+e|[kr]shit|fuku|farthing|twater|scrap|peniston|nazi[ramh]|fag[ai]n|barf(?:ord|ield)/g;
+// no lookbehind here: older iPad Safari (before 16.4) cannot read it and the whole game would fail to start
+const SAFE_PART = /scunthorp|([aeiou])shita|s+h+i+t+a+k+e|[kr]shit|fuku|farthing|twater|scrap|peniston|nazi[ramh]|fag[ai]n|barf(?:ord|ield)/g;
 const rx = w => new RegExp(w.split('').map(c => c + '+').join(''));
 const RUDE_P = RUDE_PART.map(rx), RUDE_W = RUDE_WORD.map(w => new RegExp('^' + rx(w).source + '$'));
 G.badName = name => {
@@ -79,7 +80,7 @@ G.badName = name => {
   const groups = [];
   let glue = false;
   for (const w of words) { if (groups.length && (glue || w.length === 1)) groups[groups.length - 1] += w; else groups.push(w); glue = w.length <= 2; }
-  const rudePart = g => { const cut = g.replace(SAFE_PART, '-'); return RUDE_P.some(r => r.test(cut)); };
+  const rudePart = g => { const cut = g.replace(SAFE_PART, (m, v) => (v || '') + '-'); return RUDE_P.some(r => r.test(cut)); };
   return groups.some(rudePart) || words.concat(groups).some(w => RUDE_W.some(r => r.test(w)));
 };
 G.dateText = () => `${G.MONTHS[Math.floor(G.day / 30) % 12]} ${G.day % 30 + 1}, Year ${Math.floor(G.day / 360) + 1}`;

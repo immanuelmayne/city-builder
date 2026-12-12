@@ -298,6 +298,42 @@ ok(src.errors.length === 0 && dst.errors.length === 0 && src2.errors.length === 
   ok(F.errors.length === 0, 'no errors (full device)');
 }
 
+// ---------- a full device, then the account gets its 📬 inbox and a setting before there is room again ----------
+{
+  const F = boot(); F.flush();
+  F.G.newCity({ name: 'Waittown', seed: 6, size: 32 }); F.flush(); F.G.save();
+  F.store.set('city-builder-sound', 'fx');
+  F.G.playing = false; F.G.cityId = null;
+  const lsx = F.window.localStorage, set = lsx.setItem;
+  lsx.setItem = (k, v) => { if (k.startsWith('city-builder-acct-')) throw new Error('QuotaExceededError'); return set(k, v); };
+  const wa = (await F.G.accounts.create({ name: 'Wes' })).acct;
+  lsx.setItem = set;
+  ok(!wa.moved, 'device full: nothing moved yet');
+  const p = 'city-builder-acct-' + wa.id + ':';
+  F.store.set(p + 'city-builder-inbox', '[]'); // the welcome message got saved once a little room came back
+  F.store.set(p + 'city-builder-sound', 'off'); // and a setting picked while it waited
+  ok(await F.G.accounts.signIn(wa.id), 'Wes signs in');
+  ok(F.G.cities().some(c => c.name === 'Waittown'), 'old saves still move in when the account only has its inbox and settings');
+  ok(F.store.get(p + 'city-builder-sound') === 'off', 'the setting the account picked is not written over');
+  ok(F.errors.length === 0, 'no errors (inbox before the move)');
+}
+
+// ---------- Esc can't close the account page before someone signs in or picks guest ----------
+{
+  const E = boot(); E.flush();
+  const scr = E.G.$('acctScreen');
+  E.window.getComputedStyle = () => ({ zIndex: '15' });
+  E.window.document.querySelectorAll = sel => (sel === '.modal:not(#start), #cityDrawer' ? [scr] : []);
+  const esc = () => (E.listeners.keydown || []).forEach(f => f({ key: 'Escape', target: { tagName: 'BODY' }, preventDefault() {}, stopPropagation() {} }));
+  ok(scr.hidden === false, 'account page is shown when the game opens');
+  esc();
+  ok(scr.hidden === false, 'Esc does not close the account page before a choice');
+  E.G.accounts.signInGuest();
+  scr.hidden = false; esc();
+  ok(scr.hidden === true, 'after a choice, Esc closes the account page again');
+  ok(E.errors.length === 0, 'no errors (Esc)');
+}
+
 // ---------- ✨ Sign up and 🔑 Sign in are different pages; Sign in is right under Sign up ----------
 {
   const S = boot(); web(S.window); S.flush();

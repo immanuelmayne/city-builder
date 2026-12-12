@@ -235,6 +235,8 @@ G.initUI = () => {
       if (z >= topZ) { top = m; topZ = z; }
     });
     if (!top) return;
+    // the account page can't be closed until someone signs in or picks 🎮 Play as guest (else new cities save as guest)
+    if (top.id === 'acctScreen' && G.accounts && G.accounts.mustPick && G.accounts.mustPick()) return;
     if (top.id === 'cityDrawer') G.ui.closeCities(); else if (top.id.startsWith('m-')) G.ui.closeModal(top.id.slice(2)); else top.hidden = true;
   });
   $('hClose').onclick = () => { $('help').hidden = true; };

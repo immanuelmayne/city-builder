@@ -92,6 +92,7 @@ let treeShadows = null; // while the city mesh is built: [x, z, radius, y, heigh
 function tree(x, z, y, s, seed, tint, kind) {
   if (kind === undefined) kind = G.hsh(seed, 4, 4) < .28 ? 1 : 0;
   const g = G.filter('treeColor', tint || (kind === 1 ? [40, 112, 66] : kind === 2 ? [64, 152, 72] : TREE_GREEN[(G.hsh(seed, 1, 2) * 4) | 0]), seed), dk = g.map(c => c * .82);
+  G.emit('treeColorDone'); // no 2D tree is drawn here: let the World feature show the 2D canvas again
   if (treeShadows) treeShadows.push(x, z, (kind === 3 ? .1 : .15) * s, y, (kind === 3 ? .12 : kind === 2 ? .5 : .45) * s);
   if (kind === 3) { cyl(x, z, y, .13 * s, .1 * s, dk, 6, .08 * s); return; }
   if (kind === 2) { // palm: a leaning trunk and long drooping leaves

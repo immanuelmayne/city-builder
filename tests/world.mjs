@@ -104,6 +104,23 @@ ok(G.ask('key', { key: 'Escape' }) && !G.photo.active, 'Esc exits photo mode');
 ok(G.ask('key', { key: 'p' }) && G.photo.active, 'P enters photo mode'); G.photo.exit();
 ok(G.tool !== 'pan', 'tool restored');
 
+// ---------- special trees leave the 2D canvas visible ----------
+// Cacti, palms and pines hide the round crown by setting the 2D alpha to 0 until 'treeDrawn'.
+// The 3D mesh asks for tree colours too but never draws in 2D, so the alpha must come back.
+for (const mapType of ['desert', 'snow', 'mountains']) {
+  G.newCity({ name: 'Trees ' + mapType, seed: 7, mapType }); flush();
+  ok(G.map.some(t => t.tree), `${mapType}: has trees`);
+  G.ctx.globalAlpha = 1;
+  G.view3d.buildMesh();
+  ok(G.ctx.globalAlpha === 1, `${mapType}: 3D mesh left the 2D alpha at ${G.ctx.globalAlpha}`);
+  G.draw(.05);
+  ok(G.ctx.globalAlpha === 1, `${mapType}: 2D draw left the alpha at ${G.ctx.globalAlpha}`);
+  G.ctx.globalAlpha = .5; // a caller drawing faded keeps its own alpha
+  G.view3d.buildMesh();
+  ok(G.ctx.globalAlpha === .5, `${mapType}: faded alpha not kept (${G.ctx.globalAlpha})`);
+  G.ctx.globalAlpha = 1;
+}
+
 runDays(G, 60); flush();
 if (errors.length) fail(`${errors.length} error(s) logged`);
 console.log('OK world/land/photo');

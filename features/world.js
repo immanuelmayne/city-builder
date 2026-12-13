@@ -2,7 +2,8 @@
 // nicer-looking raised land, and the "too steep" building rule.
 // Start screen: chips for map type and size (read through the newCityOpts filter).
 // Desert cacti / oasis palms and snowy pines are drawn by hiding the core round tree crown
-// (treeColor filter sets globalAlpha 0) and drawing our own tree in the 'treeDrawn' event.
+// (treeColor filter sets globalAlpha 0) and drawing our own tree in the 'treeDrawn' event. Callers that draw
+// no 2D tree (the 3D mesh) send 'treeColorDone' so the alpha comes back.
 (() => {
 'use strict';
 
@@ -246,7 +247,9 @@ G.on('skyColor', s => type() === 'snow' ? [Math.min(255, s[0] + 18), Math.min(25
 
 // ---------- special trees: cacti, palms, pines ----------
 // tree(x,y,s,seed): tile gx = floor(seed/131), gy ≈ seed % 131 (approximate is fine for picking a style)
-let hidden = false, style = '';
+let hidden = false, style = '', alphaBefore = 1;
+// Put the 2D alpha back if a tree was hidden but never drawn (the 3D mesh asks for tree colours without drawing).
+function unhide() { if (hidden) { hidden = false; G.ctx.globalAlpha = alphaBefore; } }
 function treeStyle(seed) {
   const ty = type();
   if (ty === 'snow') return 'snowpine';
@@ -263,13 +266,15 @@ function treeStyle(seed) {
   return '';
 }
 G.on('treeColor', (c, seed) => {
+  unhide();
   style = treeStyle(seed);
-  if (style) { hidden = true; G.ctx.globalAlpha = 0; }
+  if (style) { hidden = true; alphaBefore = G.ctx.globalAlpha; G.ctx.globalAlpha = 0; }
   return c;
 });
+G.on('treeColorDone', unhide); // sent by callers that took the colour but draw no 2D tree
 G.on('treeDrawn', (x, y, s, seed) => {
   if (!hidden) return;
-  hidden = false; G.ctx.globalAlpha = 1;
+  hidden = false; G.ctx.globalAlpha = alphaBefore;
   const { ctx, sh } = G.gfx;
   if (style === 'cactus') {
     const g = [70, 140, 70];
